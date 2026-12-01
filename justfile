@@ -33,6 +33,7 @@ test-compilation:
     cargo test -p froodi --features async --test compile_fail --test validation --test downstream
 
 overwrite-ui-tests:
+    TRYBUILD=overwrite cargo test -p froodi --test compile_fail registration_errors
     TRYBUILD=overwrite cargo test -p froodi --features async --test compile_fail registration_errors
 
 bench-compilation:

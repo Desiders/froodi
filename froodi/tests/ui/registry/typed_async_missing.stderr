@@ -17,6 +17,8 @@ help: `froodi::macros_utils::typed::Node<Left, Right>` implements trait `froodi:
 note: required by a bound in `froodi::async_impl::TypedContainerExt::get::{anon_assoc#0}`
   --> src/async_impl/typed_container.rs
    |
+   | pub trait TypedContainerExt<Path> {
+...
    |         Self::Providers: ProviderPath<Dep, Path>;
    |                          ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TypedContainerExt::get::{anon_assoc#0}`
 
@@ -39,6 +41,8 @@ help: `froodi::macros_utils::typed::Node<Left, Right>` implements trait `froodi:
 note: required by a bound in `froodi::async_impl::TypedContainerExt::get_transient::{anon_assoc#0}`
   --> src/async_impl/typed_container.rs
    |
+   | pub trait TypedContainerExt<Path> {
+...
    |         Self::Providers: ProviderPath<Dep, Path>;
    |                          ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TypedContainerExt::get_transient::{anon_assoc#0}`
 
@@ -61,5 +65,7 @@ help: `froodi::macros_utils::typed::Node<Left, Right>` implements trait `froodi:
 note: required by a bound in `froodi::async_impl::TypedContainerExt::get::{anon_assoc#0}`
   --> src/async_impl/typed_container.rs
    |
+   | pub trait TypedContainerExt<Path> {
+...
    |         Self::Providers: ProviderPath<Dep, Path>;
    |                          ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TypedContainerExt::get::{anon_assoc#0}`

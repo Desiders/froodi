@@ -18,8 +18,9 @@ help: `froodi::macros_utils::typed::Node<Left, Right>` implements trait `froodi:
 note: required by a bound in `froodi::TypedContainerExt::get`
  --> src/typed_container.rs
   |
+  | pub trait TypedContainerExt<Path> {
+...
   |     fn get<Dep: SendSafety + SyncSafety + 'static>(&self) -> Result<RcThreadSafety<Dep>, ResolveErrorKind>
-  |        --- required by a bound in this associated function
   |     where
   |         Self::Providers: SyncProviderPath<Dep, Path>;
   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TypedContainerExt::get`
@@ -44,8 +45,9 @@ help: `froodi::macros_utils::typed::Node<Left, Right>` implements trait `froodi:
 note: required by a bound in `get_transient`
  --> src/typed_container.rs
   |
+  | pub trait TypedContainerExt<Path> {
+...
   |     fn get_transient<Dep: 'static>(&self) -> Result<Dep, ResolveErrorKind>
-  |        ------------- required by a bound in this associated function
   |     where
   |         Self::Providers: SyncProviderPath<Dep, Path>;
   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TypedContainerExt::get_transient`
@@ -70,8 +72,9 @@ help: `froodi::macros_utils::typed::Node<Left, Right>` implements trait `froodi:
 note: required by a bound in `froodi::TypedContainerExt::get`
  --> src/typed_container.rs
   |
+  | pub trait TypedContainerExt<Path> {
+...
   |     fn get<Dep: SendSafety + SyncSafety + 'static>(&self) -> Result<RcThreadSafety<Dep>, ResolveErrorKind>
-  |        --- required by a bound in this associated function
   |     where
   |         Self::Providers: SyncProviderPath<Dep, Path>;
   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `TypedContainerExt::get`
