@@ -12,6 +12,7 @@ pub enum InstantiatorErrorKind<DepsErr, FactoryErr> {
 }
 
 #[derive(thiserror::Error)]
+#[allow(clippy::enum_variant_names)]
 pub enum ValidationErrorKind {
     AsyncDependency {
         dependent: TypeInfo,

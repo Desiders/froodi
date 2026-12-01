@@ -74,6 +74,7 @@ impl<ScopeType, const N: usize> ScopeConverter<ScopeType, N> {
 }
 
 impl Registry<Empty> {
+    #[allow(clippy::must_use_candidate)]
     pub fn empty() -> Self {
         let (_, scopes, _) = Self::scope_data(DefaultScope::Runtime);
         Self::from_parts(Empty, scopes)

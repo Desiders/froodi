@@ -262,7 +262,7 @@ fn leaf(runtime: &TokenStream2, scope: &Ident, entry: &Registration, origin: &st
                 (quote!(#runtime::provide::<#ty>()), quote!(""))
             };
             let description = quote_spanned!(ty.span()=> ::core::concat!(#origin, "provide::<", ::core::stringify!(#ty), ">(", #argument, ") at ", ::core::file!(), ":", ::core::line!(), ":", ::core::column!()));
-            return registration_leaf(runtime, scope, entry, instantiator, description);
+            return registration_leaf(runtime, scope, entry, &instantiator, &description);
         }
         RegistrationKind::Provide(inst) => inst,
     };
@@ -297,15 +297,15 @@ fn leaf(runtime: &TokenStream2, scope: &Ident, entry: &Registration, origin: &st
     };
     let label = label.replace(" :: ", "::");
     let description = quote_spanned!(inst.span()=> ::core::concat!(#origin, "provide(", #label, ") at ", ::core::file!(), ":", ::core::line!(), ":", ::core::column!()));
-    registration_leaf(runtime, scope, entry, quote!(#inst), description)
+    registration_leaf(runtime, scope, entry, &quote!(#inst), &description)
 }
 
 fn registration_leaf(
     runtime: &TokenStream2,
     scope: &Ident,
     entry: &Registration,
-    inst_value: TokenStream2,
-    description: TokenStream2,
+    inst_value: &TokenStream2,
+    description: &TokenStream2,
 ) -> TokenStream2 {
     let source = format_ident!("__FroodiRegistrationSource", span = Span::mixed_site());
     let inst_binding = format_ident!("__froodi_inst", span = Span::mixed_site());
@@ -461,25 +461,25 @@ impl Assembly<'_> {
                     };
                     let index = self.next;
                     self.next += 1;
-                    let converted = format_ident!("__froodi_scope_{index}", span = Span::mixed_site());
+                    let scope_data = format_ident!("__froodi_scope_{index}", span = Span::mixed_site());
                     let raw = format_ident!("__froodi_raw_scope_{index}", span = Span::mixed_site());
                     let scope_type = format_ident!("__froodi_scope_type_{index}", span = Span::mixed_site());
                     bindings.push(quote!(let #raw = #scope; let #scope_type = #runtime::ScopeType::new(&#raw);));
                     if self.first_scopes.is_none() {
                         let scopes = format_ident!("__froodi_scopes_{index}", span = Span::mixed_site());
-                        bindings.push(quote!(let (#converted, #scopes, #converter) = #runtime::Registry::scope_data(#raw);));
+                        bindings.push(quote!(let (#scope_data, #scopes, #converter) = #runtime::Registry::scope_data(#raw);));
                         self.first_scopes = Some(scopes);
                     } else {
-                        bindings.push(quote!(let #converted = #converter.convert(#raw);));
+                        bindings.push(quote!(let #scope_data = #converter.convert(#raw);));
                     }
-                    bindings.push(quote!(let #converted = (&&#scope_type).classify(#converted);));
+                    bindings.push(quote!(let #scope_data = (&&#scope_type).classify(#scope_data);));
                     let mut origin = String::new();
                     for name in &self.origins {
                         origin.push_str(&name.value());
                         origin.push_str(" -> ");
                     }
                     for entry in entries {
-                        let value = leaf(runtime, &converted, entry, &origin);
+                        let value = leaf(runtime, &scope_data, entry, &origin);
                         let index = self.next;
                         self.next += 1;
                         let binding = format_ident!("__froodi_registration_{index}", span = Span::mixed_site());

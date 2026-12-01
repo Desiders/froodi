@@ -110,7 +110,7 @@ fn injected_type(field: &syn::Field) -> syn::Result<Type> {
     Ok(ty.clone())
 }
 
-pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
+pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let crate_path = match proc_macro_crate::crate_name("froodi") {
         Ok(proc_macro_crate::FoundCrate::Itself) => quote!(crate),
         Ok(proc_macro_crate::FoundCrate::Name(name)) => {
@@ -170,8 +170,8 @@ pub(crate) fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
     }
     let assemble = match fields {
         Fields::Named(named) => {
-            let names = named.named.iter().map(|field| field.ident.as_ref().unwrap());
-            quote!(Self { #(#names: #values,)* })
+            let members = named.named.iter().map(|field| field.ident.as_ref().unwrap());
+            quote!(Self { #(#members: #values,)* })
         }
         Fields::Unnamed(_) => quote!(Self(#(#values,)*)),
         Fields::Unit => quote!(Self),

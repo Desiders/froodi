@@ -7,7 +7,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote, quote_spanned, ToTokens as _};
 use syn::{spanned::Spanned as _, Error, Expr, FnArg, Ident, ImplItem, ImplItemFn, Item, ItemImpl, ReturnType, Type};
 
-fn expand_instantiator_impl_for_method(impl_item_fn: &ImplItemFn, self_ty: &Type, provide_args: ProvideArgs) -> syn::Result<TokenStream> {
+fn expand_instantiator_impl_for_method(impl_item_fn: &ImplItemFn, self_ty: &Type, provide_args: &ProvideArgs) -> syn::Result<TokenStream> {
     let fn_name = &impl_item_fn.sig.ident;
     let is_async = impl_item_fn.sig.asyncness.is_some();
     let impl_span = impl_item_fn.span();
@@ -30,7 +30,7 @@ fn expand_instantiator_impl_for_method(impl_item_fn: &ImplItemFn, self_ty: &Type
         .collect::<syn::Result<Box<[_]>>>()?;
 
     let scope = &provide_args.scope;
-    let (config, finalizer) = generate_config_and_finalizer(&provide_args, is_async);
+    let (config, finalizer) = generate_config_and_finalizer(provide_args, is_async);
 
     let (names, names_with_parenthesis, types_with_parenthesis) = generate_parameter_data(&types_with_spans);
     let (autowired_struct_name, global_entry_getter_name) = generate_identifiers(self_ty, fn_name);
@@ -102,19 +102,17 @@ fn generate_parameter_data(types_with_spans: &[(&Type, Span)]) -> (TokenStream, 
 }
 
 fn generate_config_and_finalizer(provide_args: &ProvideArgs, is_async: bool) -> (TokenStream, TokenStream) {
-    let config = match &provide_args.config {
-        Some((_, config)) => quote_spanned! { config.span() => Some(#config) },
-        None => quote! { None },
+    let config = if let Some((_, config)) = &provide_args.config {
+        quote_spanned! { config.span() => Some(#config) }
+    } else {
+        quote! { None }
     };
-    let finalizer = match &provide_args.finalizer {
-        Some((_, finalizer)) => quote_spanned! { finalizer.span() => Some(#finalizer) },
-        None => {
-            if is_async {
-                quote! { None::<::froodi::macros_utils::async_impl::FinDummy<_>> }
-            } else {
-                quote! { None::<::froodi::macros_utils::sync::FinDummy<_>> }
-            }
-        }
+    let finalizer = if let Some((_, finalizer)) = &provide_args.finalizer {
+        quote_spanned! { finalizer.span() => Some(#finalizer) }
+    } else if is_async {
+        quote! { None::<::froodi::macros_utils::async_impl::FinDummy<_>> }
+    } else {
+        quote! { None::<::froodi::macros_utils::sync::FinDummy<_>> }
     };
     (config, finalizer)
 }
@@ -255,7 +253,7 @@ pub(crate) fn expand(mut item: Item) -> syn::Result<TokenStream> {
             ref self_ty,
             ..
         }) => {
-            let mut provide_methods = items
+            let provide_methods = items
                 .iter_mut()
                 .filter_map(|item| {
                     if let ImplItem::Fn(impl_item_fn) = item {
@@ -274,7 +272,7 @@ pub(crate) fn expand(mut item: Item) -> syn::Result<TokenStream> {
                 return Err(Error::new_spanned(&provide_methods[1], "#[provide] can only be used once per type"));
             }
 
-            let impl_item_fn = &mut provide_methods[0];
+            let impl_item_fn = &mut *provide_methods[0];
             let provide_args = match parse_method_attrs(&impl_item_fn.attrs).expect("provide method exists") {
                 Ok(val) => val,
                 Err(err) => return Err(Error::new_spanned(impl_item_fn, err)),
@@ -283,7 +281,7 @@ pub(crate) fn expand(mut item: Item) -> syn::Result<TokenStream> {
             // Remove `provide` attribute from final code
             impl_item_fn.attrs.retain(|attr| !attr.path().is_ident("provide"));
 
-            let tokens = expand_instantiator_impl_for_method(impl_item_fn, self_ty, provide_args)?;
+            let tokens = expand_instantiator_impl_for_method(impl_item_fn, self_ty, &provide_args)?;
 
             Ok(quote! {
                 #item

@@ -219,13 +219,10 @@ mod tests {
     struct Response(bool);
 
     #[test]
-    #[allow(dead_code)]
     fn test_factory_helper() {
         fn resolver<Deps: DependencyResolver, F: Instantiator<Deps>>(_f: F) {}
 
-        fn resolver_with_dep<Deps: DependencyResolver>() {
-            resolver(async || Ok::<_, InstantiateErrorKind>(()));
-        }
+        resolver(async || Ok::<_, InstantiateErrorKind>(()));
     }
 
     #[tokio::test]

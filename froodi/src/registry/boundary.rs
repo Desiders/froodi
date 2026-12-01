@@ -56,6 +56,7 @@ pub struct Boundary<T>(PhantomData<fn() -> T>);
 ///
 /// This is an explicit runtime boundary: the provider is available to typed
 /// linking, while its value and effective registration are checked at runtime.
+#[allow(clippy::must_use_candidate)]
 pub fn declare<T>() -> Boundary<T> {
     Boundary(PhantomData)
 }

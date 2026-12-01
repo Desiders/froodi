@@ -129,7 +129,8 @@ impl Container {
         let dep_name = type_info.name;
         let scope_name = self.inner.scope_data.name;
 
-        if let Some(dependency) = { self.inner.cache.read().get(&type_info.id) } {
+        let cached = self.inner.cache.read().get(&type_info.id);
+        if let Some(dependency) = cached {
             debug!("Found in cache");
             return Ok(dependency);
         }
@@ -161,15 +162,11 @@ impl Container {
                 parent = parent.inner.parent.as_ref().expect("parent with target priority should exist");
             }
 
-            return match parent.get_selected::<Dep>(Selection::Indexed(Some(data))) {
-                Ok(dependency) => {
-                    if config.cache_provides {
-                        self.inner.cache.write().insert_rc(type_info.id, dependency.clone());
-                    }
-                    Ok(dependency)
-                }
-                Err(err) => Err(err),
-            };
+            let dependency = parent.get_selected::<Dep>(Selection::Indexed(Some(data)))?;
+            if config.cache_provides {
+                self.inner.cache.write().insert_rc(type_info.id, dependency.clone());
+            }
+            return Ok(dependency);
         }
         if dep_priority > current_priority {
             let err = ResolveErrorKind::NoAccessible {
@@ -188,9 +185,12 @@ impl Container {
         let _guard = inst_call_lock.lock();
 
         #[cfg(feature = "thread_safe")]
-        if let Some(dependency) = { self.inner.cache.read().get(&type_info.id) } {
-            debug!("Found in cache after lock");
-            return Ok(dependency);
+        {
+            let cached = self.inner.cache.read().get(&type_info.id);
+            if let Some(dependency) = cached {
+                debug!("Found in cache after lock");
+                return Ok(dependency);
+            }
         }
 
         match instantiator.call(self) {
@@ -373,6 +373,7 @@ impl Container {
     /// initializes one child container per scope until `is_target` accepts one. The first child keeps
     /// its parent open (`close_parent = false`); intermediate skipped levels are created with
     /// `close_parent = true`. A `context`, when present, is threaded into every level.
+    #[allow(clippy::needless_pass_by_value)]
     fn build_descendant<E>(
         self,
         context: Option<Context>,
@@ -697,30 +698,30 @@ mod tests {
     fn test_scoped_get() {
         struct A(RcThreadSafety<B>, RcThreadSafety<C>);
         struct B(i32);
-        struct C(RcThreadSafety<CA>);
-        struct CA(RcThreadSafety<CAA>);
-        struct CAA(RcThreadSafety<CAAA>);
-        struct CAAA(RcThreadSafety<CAAAA>);
-        struct CAAAA(RcThreadSafety<CAAAAA>);
-        struct CAAAAA;
+        struct C(RcThreadSafety<Ca>);
+        struct Ca(RcThreadSafety<Caa>);
+        struct Caa(RcThreadSafety<Caaa>);
+        struct Caaa(RcThreadSafety<Caaaa>);
+        struct Caaaa(RcThreadSafety<Caaaaa>);
+        struct Caaaaa;
 
         let app_container = Container::new(registry! {
             scope(Runtime) [
-                provide(|| Ok(CAAAAA)),
+                provide(|| Ok(Caaaaa)),
             ],
             scope(App) [
-                provide(|Inject(caaaaa): Inject<CAAAAA>| Ok(CAAAA(caaaaa))),
+                provide(|Inject(caaaaa): Inject<Caaaaa>| Ok(Caaaa(caaaaa))),
                 provide(|| Ok(B(2))),
             ],
             scope(Session) [
-                provide(|Inject(caaaa): Inject<CAAAA>| Ok(CAAA(caaaa))),
+                provide(|Inject(caaaa): Inject<Caaaa>| Ok(Caaa(caaaa))),
             ],
             scope(Request) [
-                provide(|Inject(caaa): Inject<CAAA>| Ok(CAA(caaa))),
-                provide(|Inject(caa): Inject<CAA>| Ok(CA(caa))),
+                provide(|Inject(caaa): Inject<Caaa>| Ok(Caa(caaa))),
+                provide(|Inject(caa): Inject<Caa>| Ok(Ca(caa))),
             ],
             scope(Action) [
-                provide(|Inject(ca): Inject<CA>| Ok(C(ca))),
+                provide(|Inject(ca): Inject<Ca>| Ok(C(ca))),
             ],
             scope(Step) [
                 provide(|Inject(b): Inject<B>, Inject(c): Inject<C>| Ok(A(b, c))),
@@ -731,11 +732,11 @@ mod tests {
         let step_container = action_container.clone().enter_build().unwrap();
 
         let _ = step_container.get::<A>().unwrap();
-        let _ = step_container.get::<CAAAAA>().unwrap();
-        let _ = step_container.get::<CAAAA>().unwrap();
-        let _ = step_container.get::<CAAA>().unwrap();
-        let _ = step_container.get::<CAA>().unwrap();
-        let _ = step_container.get::<CA>().unwrap();
+        let _ = step_container.get::<Caaaaa>().unwrap();
+        let _ = step_container.get::<Caaaa>().unwrap();
+        let _ = step_container.get::<Caaa>().unwrap();
+        let _ = step_container.get::<Caa>().unwrap();
+        let _ = step_container.get::<Ca>().unwrap();
         let _ = step_container.get::<C>().unwrap();
         let _ = step_container.get::<B>().unwrap();
     }

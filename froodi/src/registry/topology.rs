@@ -120,6 +120,7 @@ impl Topology {
         if !self.fixed || self.count > LIMIT {
             return;
         }
+        #[allow(clippy::large_stack_arrays)]
         let mut nodes = [TopologyLeaf::EMPTY; LIMIT];
         self.flatten(&mut nodes, 0);
         if self.closed && self.has_static_scopes {
@@ -142,10 +143,7 @@ impl Topology {
                     } else {
                         let target = nodes[node].targets[next[node]];
                         next[node] += 1;
-                        let target = match target {
-                            Some(target) => target,
-                            None => continue,
-                        };
+                        let Some(target) = target else { continue };
                         assert!(target < self.count, "static dependency outside topology");
                         if color[target] == 1 {
                             let diagnostic = describe_cycle(&nodes, &stack, &next, depth, target, self.closed);
@@ -285,7 +283,9 @@ impl TopologyDiagnostic {
         let mut digits = [0u8; 20];
         let mut len = 0;
         loop {
-            digits[len] = b'0' + (value % 10) as u8;
+            #[allow(clippy::cast_possible_truncation)]
+            let digit = (value % 10) as u8;
+            digits[len] = b'0' + digit;
             len += 1;
             value /= 10;
             if value == 0 {

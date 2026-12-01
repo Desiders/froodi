@@ -11,6 +11,10 @@ use crate::{any::TypeInfo, utils::thread_safety::SendSafety, Container};
 pub trait DependencyResolver: Sized {
     type Error: Into<ResolveErrorKind>;
 
+    /// Resolves the dependency from the container.
+    ///
+    /// # Errors
+    /// Returns `Self::Error` if resolution fails.
     fn resolve(container: &Container) -> Result<Self, Self::Error>;
 
     #[cfg(feature = "async")]
@@ -45,7 +49,8 @@ macro_rules! impl_dependency_resolver {
     (
         [$($ty:ident),*]
     ) => {
-        #[allow(non_snake_case, unused_mut)]
+        // The empty tuple has no dependencies to await.
+        #[allow(non_snake_case, unused_mut, clippy::unused_async_trait_impl)]
         impl<$($ty,)*> DependencyResolver for ($($ty,)*)
         where
             $( $ty: DependencyResolver + SendSafety, )*

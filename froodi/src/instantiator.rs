@@ -24,6 +24,10 @@ where
     type Provides: 'static;
     type Error: Into<InstantiateErrorKind>;
 
+    /// Constructs the provided value from resolved dependencies.
+    ///
+    /// # Errors
+    /// Returns the factory's error if construction fails.
     fn instantiate(&mut self, dependencies: Deps) -> Result<Self::Provides, Self::Error>;
 
     #[must_use]
@@ -202,13 +206,10 @@ mod tests {
     struct Response(bool);
 
     #[test]
-    #[allow(dead_code)]
     fn test_factory_helper() {
         fn resolver<Deps: DependencyResolver, F: Instantiator<Deps>>(_f: F) {}
 
-        fn resolver_with_dep<Deps: DependencyResolver>() {
-            resolver(|| Ok::<_, InstantiateErrorKind>(()));
-        }
+        resolver(|| Ok::<_, InstantiateErrorKind>(()));
     }
 
     #[test]
