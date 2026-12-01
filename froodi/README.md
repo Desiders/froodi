@@ -51,7 +51,7 @@ and a service:
 use froodi::{
     Construct, Container,
     DefaultScope::{App, Request},
-    Inject, boxed, registry,
+    registry,
 };
 use std::sync::Arc;
 
@@ -63,6 +63,7 @@ struct Conn;
 
 trait UserDao: Send + Sync {}
 
+#[derive(Construct)]
 struct MemoryUserDao {
     conn: Arc<Conn>,
 }
@@ -82,7 +83,7 @@ fn main() {
         provide::<APIClient>(App),
         scope(Request) [
             provide::<Conn>(),
-            provide(|Inject(conn)| Ok(boxed!(MemoryUserDao { conn }; UserDao))),
+            provide::<MemoryUserDao>(boxed = dyn UserDao),
             provide::<Service>(),
         ]
     };
@@ -243,9 +244,11 @@ fn main() {
 
 ### Trait objects
 
-Use `boxed!` when a factory should expose a trait object. In the quickstart,
-`boxed!(MemoryUserDao { conn }; UserDao)` provides `Box<dyn UserDao>`, which
-`Service` receives through `#[di(inject_transient)]`.
+Use `provide::<MemoryUserDao>(boxed = dyn UserDao)` to register a constructed
+value as `Box<dyn UserDao>`. Include additional bounds in the type, as in
+`boxed = dyn UserDao + Send + Sync`. Use the same boxed type in an injection
+field or a `get` request. A custom factory can use
+`boxed!(MemoryUserDao { conn }; UserDao)` to return the same trait object.
 
 ## Features
 

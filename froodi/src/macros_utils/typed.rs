@@ -1,4 +1,5 @@
-pub use crate::provide::{provide, Construct, ConstructField};
+pub use super::aliases::Box;
+pub use crate::provide::{provide, provide_boxed, Construct, ConstructField};
 pub use crate::registry::frontend::{IntoFragment, Registry};
 #[cfg(feature = "async")]
 pub use crate::registry::linking::AsyncExecution;

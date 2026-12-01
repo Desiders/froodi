@@ -3,7 +3,7 @@
 use froodi::{
     Construct, Container,
     DefaultScope::{App, Request},
-    Inject, boxed, registry,
+    Inject, registry,
     ruststream::ContainerLayer,
 };
 use ruststream::memory::prelude::*;
@@ -19,6 +19,7 @@ struct Conn;
 
 trait UserDao: Send + Sync {}
 
+#[derive(Construct)]
 struct MemoryUserDao {
     conn: Arc<Conn>,
 }
@@ -49,7 +50,7 @@ fn app() -> RustStream<Stack<ContainerLayer, Identity>> {
         ],
         scope(Request) [
             provide::<Conn>(),
-            provide(|Inject(conn)| Ok(boxed!(MemoryUserDao { conn }; UserDao))),
+            provide::<MemoryUserDao>(boxed = dyn UserDao),
             provide::<Service>(),
         ]
     };

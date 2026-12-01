@@ -65,11 +65,12 @@ trait Greeting: Send + Sync {
     fn text(&self) -> &'static str;
 }
 
-struct Greeter;
+#[derive(froodi::Construct)]
+struct Greeter(#[di(inject_transient)] &'static str);
 
 impl Greeting for Greeter {
     fn text(&self) -> &'static str {
-        "hello"
+        self.0
     }
 }
 
@@ -78,11 +79,13 @@ struct TraitService {
     greeter: Shared<dyn Greeting>,
 }
 
+type BoxedGreeting = Box<dyn Greeting + Send + Sync + 'static>;
+
 #[derive(froodi::Construct)]
 struct BoxedTraitService {
-    greeter: Shared<Box<dyn Greeting>>,
+    greeter: Shared<BoxedGreeting>,
     #[di(inject_transient)]
-    fresh: Box<dyn Greeting>,
+    fresh: BoxedGreeting,
 }
 
 #[test]
@@ -158,7 +161,7 @@ fn deriving_does_not_register_a_type() {
 #[test]
 fn trait_object_fields_use_a_sized_shared_pointer_provider() {
     let container = Container::new(registry! {
-        provide(App, || Ok::<_, froodi::InstantiateErrorKind>(Shared::new(Greeter) as Shared<dyn Greeting>)),
+        provide(App, || Ok::<_, froodi::InstantiateErrorKind>(Shared::new(Greeter("hello")) as Shared<dyn Greeting>)),
         scope(App) [ provide::<TraitService>(), ],
     });
     assert_eq!(container.get::<TraitService>().unwrap().greeter.text(), "hello");
@@ -168,14 +171,16 @@ fn trait_object_fields_use_a_sized_shared_pointer_provider() {
 fn boxed_trait_fields_support_both_dependency_modes() {
     let container = Container::new(registry! {
         scope(App) [
-            provide(|| Ok::<_, froodi::InstantiateErrorKind>(froodi::boxed!(Greeter; Greeting))),
+            provide(|| Ok("hello")),
+            provide::<Greeter>(boxed = dyn Greeting + Send + Sync + 'static),
             provide::<BoxedTraitService>(),
         ],
     });
     let service = container.get::<BoxedTraitService>().unwrap();
     assert_eq!(service.greeter.text(), "hello");
     assert_eq!(service.fresh.text(), "hello");
-    assert!(Shared::ptr_eq(&service.greeter, &container.get::<Box<dyn Greeting>>().unwrap()));
+    assert!(Shared::ptr_eq(&service.greeter, &container.get::<BoxedGreeting>().unwrap()));
+    assert!(container.get::<Greeter>().is_err());
 }
 
 #[test]
@@ -321,6 +326,16 @@ mod asynchronous {
 
     #[derive(froodi::Construct)]
     #[di(async)]
+    struct Greeter(#[di(inject_transient)] &'static str);
+
+    impl Greeting for Greeter {
+        fn text(&self) -> &'static str {
+            self.0
+        }
+    }
+
+    #[derive(froodi::Construct)]
+    #[di(async)]
     struct Construct;
 
     impl Construct {
@@ -373,28 +388,36 @@ mod asynchronous {
     }
 
     #[tokio::test]
-    async fn erased_registrations_preserve_config_and_async_finalizers() {
+    async fn erased_boxed_registrations_preserve_config_and_async_finalizers() {
         let finalized = Shared::new(AtomicUsize::new(0));
         let registry = registry! {
-            provide(App, instance(Repository(7))),
-            provide::<Generic<Repository>>(App, config = Config { cache_provides: false }, finalizer = {
-                let finalized = finalized.clone();
-                move |service: Shared<Generic<Repository>>| {
-                    let finalized = finalized.clone();
-                    async move {
-                        assert_eq!(service.value.0, 7);
-                        finalized.fetch_add(1, Ordering::SeqCst);
-                    }
-                }
+            provide(App, async || {
+                tokio::task::yield_now().await;
+                Ok("hello")
             }),
+            provide::<Greeter>(
+                App,
+                boxed = dyn super::Greeting + Send + Sync + 'static,
+                config = Config { cache_provides: false },
+                finalizer = {
+                    let finalized = finalized.clone();
+                    move |greeter: Shared<BoxedGreeting>| {
+                        let finalized = finalized.clone();
+                        async move {
+                            assert_eq!(greeter.text(), "hello");
+                            finalized.fetch_add(1, Ordering::SeqCst);
+                        }
+                    }
+                },
+            ),
         }
         .into_registry();
         let container = Container::new(registry! { extend(registry), });
         assert!(!Shared::ptr_eq(
-            &container.get::<Generic<Repository>>().await.unwrap(),
-            &container.get::<Generic<Repository>>().await.unwrap(),
+            &container.get::<BoxedGreeting>().await.unwrap(),
+            &container.get::<BoxedGreeting>().await.unwrap(),
         ));
-        container.get_transient::<Generic<Repository>>().await.unwrap();
+        assert_eq!(container.get_transient::<BoxedGreeting>().await.unwrap().text(), "hello");
         assert_eq!(finalized.load(Ordering::SeqCst), 0);
         container.close().await;
         assert_eq!(finalized.load(Ordering::SeqCst), 2);

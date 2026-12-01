@@ -130,6 +130,7 @@ pub fn injectable(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// ```text
 /// provide::<Type>(scope)
+/// provide::<Type>(scope, boxed = dyn Trait + Send + Sync)
 /// provide::<Type>(scope, config = configuration)
 /// provide::<Type>(scope, finalizer = cleanup)
 /// provide::<Type>(scope, config = configuration, finalizer = cleanup)
@@ -140,15 +141,17 @@ pub fn injectable(_attr: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// ```text
 /// provide::<Type>()
+/// provide::<Type>(boxed = dyn Trait + Send + Sync)
 /// provide::<Type>(config = ProviderConfig { cache_provides: false })
 /// provide::<Type>(finalizer = cleanup)
 /// provide::<Type>(config = configuration, finalizer = cleanup)
 /// provide::<Type>(finalizer = cleanup, config = configuration)
 /// ```
 ///
-/// `config` controls caching of the constructed `Type`; its dependencies keep
+/// `boxed = dyn Trait` registers the constructed value as `Box<dyn Trait>`.
+/// `config` controls caching of the provided value; its dependencies keep
 /// their own cache settings. Constructed values are cached by default.
-/// `finalizer` receives an `Arc<Type>` in thread-safe mode or an `Rc<Type>`
+/// `finalizer` receives an `Arc` in thread-safe mode or an `Rc`
 /// in local mode when the scope closes after `get` resolved the value.
 /// `get_transient` does not schedule it. Use a synchronous finalizer by default,
 /// or an asynchronous finalizer for a struct marked with `#[di(async)]`.
@@ -205,6 +208,7 @@ pub fn derive_construct(input: TokenStream) -> TokenStream {
 /// provide(scope, factory, finalizer = cleanup, config = configuration)
 ///
 /// provide::<Type>(scope)
+/// provide::<Type>(scope, boxed = dyn Trait + Send + Sync)
 /// provide::<Type>(scope, config = configuration)
 /// provide::<Type>(scope, finalizer = cleanup)
 /// provide::<Type>(scope, config = configuration, finalizer = cleanup)
@@ -222,6 +226,7 @@ pub fn derive_construct(input: TokenStream) -> TokenStream {
 ///     provide(factory, config = configuration, finalizer = cleanup),
 ///     provide(factory, finalizer = cleanup, config = configuration),
 ///     provide::<Type>(),
+///     provide::<Type>(boxed = dyn Trait + Send + Sync),
 ///     provide::<Type>(config = configuration),
 ///     provide::<Type>(finalizer = cleanup),
 ///     provide::<Type>(config = configuration, finalizer = cleanup),
@@ -241,6 +246,10 @@ pub fn derive_construct(input: TokenStream) -> TokenStream {
 /// `registry! {}` creates an empty registry. Leading `use` statements can
 /// bring names into a registry body. Clauses and options are evaluated once
 /// in source order.
+///
+/// `boxed = dyn Trait` registers a constructed value as `Box<dyn Trait>`.
+/// Include any trait object bounds in the type, such as `+ Send + Sync`.
+/// A finalizer for this registration receives a shared pointer to the box.
 ///
 /// `config` is a Froodi `Config`. Set `cache_provides: false` when a provider
 /// should make a new value on each resolution; it does not change how that

@@ -5,7 +5,7 @@ use froodi::{
     DefaultScope::{App, Request},
     Inject,
     async_impl::Container,
-    boxed, registry,
+    registry,
     telers::setup_async_default,
 };
 use std::sync::Arc;
@@ -23,6 +23,7 @@ struct Conn;
 
 trait UserDao: Send + Sync {}
 
+#[derive(Construct)]
 struct MemoryUserDao {
     conn: Arc<Conn>,
 }
@@ -49,7 +50,7 @@ async fn main() {
         ],
         scope(Request) [
             provide::<Conn>(),
-            provide(|Inject(conn)| Ok(boxed!(MemoryUserDao { conn }; UserDao))),
+            provide::<MemoryUserDao>(boxed = dyn UserDao),
             provide::<Service>(),
         ]
     };

@@ -4,7 +4,7 @@ use dptree::Endpoint;
 use froodi::{
     Construct, Container,
     DefaultScope::{App, Request},
-    Inject, boxed,
+    Inject,
     dptree::{Injectable, MapInject, setup_default},
     registry,
 };
@@ -19,6 +19,7 @@ struct Conn;
 
 trait UserDao: Send + Sync {}
 
+#[derive(Construct)]
 struct MemoryUserDao {
     conn: Arc<Conn>,
 }
@@ -49,7 +50,7 @@ async fn main() {
         ],
         scope(Request) [
             provide::<Conn>(),
-            provide(|Inject(conn)| Ok(boxed!(MemoryUserDao { conn }; UserDao))),
+            provide::<MemoryUserDao>(boxed = dyn UserDao),
             provide::<Service>(),
         ]
     };

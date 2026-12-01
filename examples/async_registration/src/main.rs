@@ -3,9 +3,8 @@
 use froodi::{
     Construct,
     DefaultScope::{App, Request},
-    Inject,
     async_impl::Container,
-    boxed, registry,
+    registry,
 };
 use std::sync::Arc;
 
@@ -18,6 +17,8 @@ struct Conn;
 
 trait UserDao: Send + Sync {}
 
+#[derive(Construct)]
+#[di(async)]
 struct MemoryUserDao {
     conn: Arc<Conn>,
 }
@@ -39,7 +40,7 @@ async fn main() {
         provide::<APIClient>(App),
         scope(Request) [
             provide::<Conn>(),
-            provide(async |Inject(conn)| Ok(boxed!(MemoryUserDao { conn }; UserDao))),
+            provide::<MemoryUserDao>(boxed = dyn UserDao),
             provide::<Service>(),
         ]
     };
