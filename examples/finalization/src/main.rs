@@ -3,7 +3,7 @@
 use froodi::{
     Construct, Container,
     DefaultScope::{App, Request},
-    Inject, boxed, registry,
+    registry,
 };
 use std::sync::Arc;
 
@@ -15,6 +15,7 @@ struct Conn;
 
 trait UserDao: Send + Sync {}
 
+#[derive(Construct)]
 struct MemoryUserDao {
     conn: Arc<Conn>,
 }
@@ -40,7 +41,7 @@ fn main() {
             provide::<Conn>(
                 finalizer = |_dep| println!("Conn finalization")
             ),
-            provide(|Inject(conn)| Ok(boxed!(MemoryUserDao { conn }; UserDao))),
+            provide::<MemoryUserDao>(boxed = dyn UserDao),
             provide::<Service>(),
         ]
     };

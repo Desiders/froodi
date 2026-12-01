@@ -7,7 +7,7 @@ use froodi::{
     Inject,
     async_impl::Container,
     axum::setup_async_default,
-    boxed, registry,
+    registry,
 };
 use std::sync::Arc;
 use tokio::net::TcpListener;
@@ -20,6 +20,7 @@ struct Conn;
 
 trait UserDao: Send + Sync {}
 
+#[derive(Construct)]
 struct MemoryUserDao {
     conn: Arc<Conn>,
 }
@@ -44,7 +45,7 @@ async fn main() {
         ],
         scope(Request) [
             provide::<Conn>(),
-            provide(|Inject(conn)| Ok(boxed!(MemoryUserDao { conn }; UserDao))),
+            provide::<MemoryUserDao>(boxed = dyn UserDao),
             provide::<Service>(),
         ]
     };

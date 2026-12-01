@@ -7,6 +7,7 @@ pub struct Conn;
 
 pub trait UserDao: Send + Sync {}
 
+#[derive(Construct)]
 pub struct MemoryUserDao {
     pub conn: Arc<Conn>,
 }
@@ -15,15 +16,12 @@ impl UserDao for MemoryUserDao {}
 
 #[froodi::fragment(pub(crate) registrations)]
 registry! {
-    use froodi::{
-        DefaultScope::Request,
-        Inject, boxed,
-    };
+    use froodi::DefaultScope::Request;
 
     use crate::database::{Conn, MemoryUserDao, UserDao};
 
     scope(Request) [
         provide::<Conn>(),
-        provide(|Inject(conn)| Ok(boxed!(MemoryUserDao { conn }; UserDao)))
+        provide::<MemoryUserDao>(boxed = dyn UserDao),
     ]
 }

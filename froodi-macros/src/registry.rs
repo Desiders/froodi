@@ -14,7 +14,7 @@ use syn::{
     parse::{Parse, ParseStream},
     punctuated::Punctuated,
     spanned::Spanned,
-    Block, Expr, Ident, ItemUse, LitStr, Macro, Token, Type,
+    Block, Expr, Ident, ItemUse, LitStr, Macro, Token, Type, TypeTraitObject,
 };
 
 /// `inst [, config = expr] [, finalizer = expr]`, options in any order.
@@ -29,6 +29,7 @@ enum RegistrationKind {
 }
 
 enum RegistrationOption {
+    Boxed(TypeTraitObject),
     Config(Expr),
     Finalizer(Expr),
 }
@@ -36,43 +37,56 @@ enum RegistrationOption {
 impl Parse for Registration {
     fn parse(input: ParseStream) -> syn::Result<Self> {
         let inst = input.parse()?;
-        Ok(Self {
-            kind: RegistrationKind::Provide(inst),
-            options: parse_options(input, true)?,
-        })
+        Self::parse_with_options(input, RegistrationKind::Provide(inst), true)
     }
 }
 
-fn parse_options(input: ParseStream, require_first_comma: bool) -> syn::Result<Vec<RegistrationOption>> {
-    let mut options = Vec::new();
-    let mut first = true;
-    while !input.is_empty() {
-        if !first || require_first_comma {
-            input.parse::<Token![,]>()?;
+impl Registration {
+    fn parse_with_options(input: ParseStream, kind: RegistrationKind, require_first_comma: bool) -> syn::Result<Self> {
+        let is_construct = matches!(kind, RegistrationKind::Construct(_));
+        let mut options = Vec::new();
+        let mut first = true;
+        while !input.is_empty() {
+            if !first || require_first_comma {
+                input.parse::<Token![,]>()?;
+            }
+            if input.is_empty() {
+                break;
+            }
+            first = false;
+            let name: Ident = input.parse()?;
+            input.parse::<Token![=]>()?;
+            if options.iter().any(|option| match option {
+                RegistrationOption::Boxed(_) => name == "boxed",
+                RegistrationOption::Config(_) => name == "config",
+                RegistrationOption::Finalizer(_) => name == "finalizer",
+            }) {
+                return Err(syn::Error::new(name.span(), format!("`{name}` is given twice")));
+            }
+            let option = if name == "boxed" {
+                if !is_construct {
+                    return Err(syn::Error::new(name.span(), "`boxed` requires `provide::<T>(...)`"));
+                }
+                if !input.peek(Token![dyn]) {
+                    return Err(input.error("expected a trait object such as `dyn Trait + Send + Sync`"));
+                }
+                RegistrationOption::Boxed(input.parse()?)
+            } else if name == "config" {
+                RegistrationOption::Config(input.parse()?)
+            } else if name == "finalizer" {
+                RegistrationOption::Finalizer(input.parse()?)
+            } else {
+                let expected = if is_construct {
+                    "expected `boxed = ...`, `config = ...` or `finalizer = ...`"
+                } else {
+                    "expected `config = ...` or `finalizer = ...`"
+                };
+                return Err(syn::Error::new(name.span(), expected));
+            };
+            options.push(option);
         }
-        if input.is_empty() {
-            break;
-        }
-        let name: Ident = input.parse()?;
-        input.parse::<Token![=]>()?;
-        if name != "config" && name != "finalizer" {
-            return Err(syn::Error::new(name.span(), "expected `config = ...` or `finalizer = ...`"));
-        }
-        if options.iter().any(|option| match option {
-            RegistrationOption::Config(_) => name == "config",
-            RegistrationOption::Finalizer(_) => name == "finalizer",
-        }) {
-            return Err(syn::Error::new(name.span(), format!("`{name}` is given twice")));
-        }
-        let value = input.parse()?;
-        options.push(if name == "config" {
-            RegistrationOption::Config(value)
-        } else {
-            RegistrationOption::Finalizer(value)
-        });
-        first = false;
+        Ok(Self { kind, options })
     }
-    Ok(options)
 }
 
 fn provide_type(input: ParseStream) -> syn::Result<Type> {
@@ -90,10 +104,7 @@ fn parse_scoped_provide(input: ParseStream) -> syn::Result<Registration> {
         let ty = provide_type(input)?;
         let content;
         parenthesized!(content in input);
-        return Ok(Registration {
-            kind: RegistrationKind::Construct(ty),
-            options: parse_options(&content, false)?,
-        });
+        return Registration::parse_with_options(&content, RegistrationKind::Construct(ty), false);
     }
     if keyword != "provide" {
         return Err(syn::Error::new(keyword.span(), "expected `provide(...)` or `provide::<T>()`"));
@@ -139,10 +150,7 @@ impl Parse for Clause {
             }
             return Ok(Self::Provide {
                 scope: args.parse()?,
-                entry: Box::new(Registration {
-                    kind: RegistrationKind::Construct(ty),
-                    options: parse_options(&args, true)?,
-                }),
+                entry: Box::new(Registration::parse_with_options(&args, RegistrationKind::Construct(ty), true)?),
             });
         }
         let args;
@@ -238,8 +246,23 @@ fn balanced(leaves: &[TokenStream2], runtime: &TokenStream2) -> TokenStream2 {
 fn leaf(runtime: &TokenStream2, scope: &Ident, entry: &Registration, origin: &str) -> TokenStream2 {
     let inst = match &entry.kind {
         RegistrationKind::Construct(ty) => {
-            let description = quote_spanned!(ty.span()=> ::core::concat!(#origin, "provide::<", ::core::stringify!(#ty), ">() at ", ::core::file!(), ":", ::core::line!(), ":", ::core::column!()));
-            return registration_leaf(runtime, scope, entry, quote!(#runtime::provide::<#ty>()), description);
+            let boxed = entry.options.iter().find_map(|option| match option {
+                RegistrationOption::Boxed(boxed) => Some(boxed),
+                _ => None,
+            });
+            let (instantiator, argument) = if let Some(boxed) = boxed {
+                let value = format_ident!("__froodi_value", span = Span::mixed_site());
+                (
+                    quote_spanned!(boxed.span()=> #runtime::provide_boxed::<#ty, _>(|#value| -> #runtime::Box<#boxed> {
+                        #runtime::Box::new(#value)
+                    })),
+                    quote!(::core::concat!("boxed = ", ::core::stringify!(#boxed))),
+                )
+            } else {
+                (quote!(#runtime::provide::<#ty>()), quote!(""))
+            };
+            let description = quote_spanned!(ty.span()=> ::core::concat!(#origin, "provide::<", ::core::stringify!(#ty), ">(", #argument, ") at ", ::core::file!(), ":", ::core::line!(), ":", ::core::column!()));
+            return registration_leaf(runtime, scope, entry, instantiator, description);
         }
         RegistrationKind::Provide(inst) => inst,
     };
@@ -293,6 +316,7 @@ fn registration_leaf(
     let mut finalizer = quote!(::core::option::Option::None::<#runtime::NoFinalizer>);
     for option in &entry.options {
         match option {
+            RegistrationOption::Boxed(_) => {}
             RegistrationOption::Config(value) => {
                 bindings.push(quote!(let #config_binding = #value;));
                 config = quote!(::core::option::Option::Some(#config_binding));
@@ -553,6 +577,7 @@ impl Parse for NativeRegistryInput {
 impl ToTokens for RegistrationOption {
     fn to_tokens(&self, output: &mut TokenStream2) {
         output.extend(match self {
+            Self::Boxed(ty) => quote!(boxed = #ty),
             Self::Config(value) => quote!(config = #value),
             Self::Finalizer(value) => quote!(finalizer = #value),
         });

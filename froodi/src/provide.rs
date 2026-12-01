@@ -122,3 +122,52 @@ pub fn provide<T: Construct>() -> ConstructInstantiator<impl Instantiator<T::Dep
         marker: PhantomData,
     }
 }
+
+#[derive(Clone)]
+struct MappedInstantiator<Inst, Map> {
+    inst: Inst,
+    map: Map,
+}
+
+impl<Inst, Map, Deps, Out> Instantiator<Deps> for MappedInstantiator<Inst, Map>
+where
+    Inst: Instantiator<Deps>,
+    Map: Fn(Inst::Provides) -> Out + Clone + 'static,
+    Deps: DependencyResolver,
+    Out: 'static,
+{
+    type Provides = Out;
+    type Error = Inst::Error;
+
+    #[inline]
+    fn instantiate(&mut self, dependencies: Deps) -> Result<Out, Self::Error> {
+        self.inst.instantiate(dependencies).map(&self.map)
+    }
+
+    fn dependencies() -> BTreeSet<Dependency> {
+        Inst::dependencies()
+    }
+
+    #[inline]
+    fn instantiate_linked(
+        &self,
+        container: &Container,
+        edges: &[RegistrationId],
+    ) -> Result<Out, InstantiatorErrorKind<ResolveErrorKind, InstantiateErrorKind>> {
+        self.inst.instantiate_linked(container, edges).map(&self.map)
+    }
+}
+
+#[must_use]
+#[inline]
+pub fn provide_boxed<T: Construct, Out: 'static>(
+    map: impl Fn(T) -> Out + Clone + SendSafety + SyncSafety + 'static,
+) -> ConstructInstantiator<impl Instantiator<T::Deps, Provides = Out, Error = InstantiateErrorKind>, T::Execution> {
+    ConstructInstantiator {
+        inst: MappedInstantiator {
+            inst: T::instantiator(),
+            map,
+        },
+        marker: PhantomData,
+    }
+}
