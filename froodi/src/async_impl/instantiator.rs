@@ -16,7 +16,7 @@ use crate::{
     registry::RegistrationId,
     utils::{
         future::BoxFuture,
-        thread_safety::{RcThreadSafety, SendSafety, SyncSafety},
+        thread_safety::{RcAnyThreadSafety, RcThreadSafety, SendSafety, SyncSafety},
     },
     ResolveErrorKind, TypeInfo,
 };
@@ -141,6 +141,7 @@ impl From<BoxedCloneInstantiator<ResolveErrorKind, InstantiateErrorKind>> for Re
 
 type InstError = InstantiatorErrorKind<ResolveErrorKind, InstantiateErrorKind>;
 pub(super) type InstantiatorFuture<'a> = BoxFuture<'a, Result<Box<dyn Any>, InstError>>;
+pub(super) type ResolveFuture<'a> = BoxFuture<'a, Result<RcAnyThreadSafety, ResolveErrorKind>>;
 
 impl RegistrationInstantiator {
     #[allow(clippy::manual_async_fn)]

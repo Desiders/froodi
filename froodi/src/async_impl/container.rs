@@ -5,13 +5,15 @@ mod snapshot_tests;
 
 use alloc::boxed::Box;
 use core::{
+    any::Any,
     cmp::Ordering,
     future::{poll_fn, Future},
+    pin::Pin,
     task::{ready, Poll},
 };
 use tracing::{debug, error, trace};
 
-use super::instantiator::InstantiatorFuture;
+use super::instantiator::{InstantiatorFuture, RegistrationInstantiator, ResolveFuture};
 #[cfg(feature = "thread_safe")]
 use crate::lock::PerTypeSyncLocks;
 use crate::registry::{finish, IntoRegistry};
@@ -141,6 +143,11 @@ impl Container {
         &'a self,
         selected: Selection<&'a InstantiatorData>,
     ) -> impl Future<Output = Result<RcThreadSafety<Dep>, ResolveErrorKind>> + SendSafety + 'a {
+        enum Cold<'a, F> {
+            Linked(ResolveFuture<'a>),
+            Typed(Pin<Box<F>>),
+        }
+
         let mut cold = None;
         // Check the cache on first poll; box only the cold path to keep this future Unpin.
         poll_fn(move |cx| {
@@ -162,11 +169,29 @@ impl Container {
                             self.sync.get_selected(Selection::Indexed(None))
                         });
                     };
-                    cold.insert(Box::pin(self.get_selected_cold(data)))
+                    let linked = match &data.instantiator {
+                        RegistrationInstantiator::Linked(inst) if data.metadata.scope_data.priority == self.inner.scope_data.priority => {
+                            inst.resolve(self, data, &type_info)
+                        }
+                        _ => None,
+                    };
+                    cold.insert(match linked {
+                        Some(future) => Cold::Linked(future),
+                        None => Cold::Typed(Box::pin(self.get_selected_cold(data))),
+                    })
                 }
                 Some(future) => future,
             };
-            future.as_mut().poll(cx)
+            match future {
+                Cold::Linked(future) => {
+                    let dependency = ready!(future.as_mut().poll(cx))?;
+                    Poll::Ready(dependency.downcast::<Dep>().map_err(|actual| ResolveErrorKind::IncorrectType {
+                        expected: TypeInfo::of::<Dep>(),
+                        actual: TypeInfo::of_val::<dyn Any>(&*actual),
+                    }))
+                }
+                Cold::Typed(future) => future.as_mut().poll(cx),
+            }
         })
     }
 
@@ -177,8 +202,8 @@ impl Container {
         let type_info = TypeInfo::of::<Dep>();
         let InstantiatorData {
             instantiator,
-            finalizer,
             metadata: RegistrationMetadata { config, scope_data, .. },
+            ..
         } = data;
 
         let current_priority = self.inner.scope_data.priority;
@@ -201,6 +226,22 @@ impl Container {
             return Err(err);
         }
 
+        self.get_in_scope(data, || instantiator.call_shared(self, &type_info)).await
+    }
+
+    pub(super) async fn get_in_scope<Dep, F>(
+        &self,
+        data: &InstantiatorData,
+        instantiate: impl FnOnce() -> F + SendSafety,
+    ) -> Result<RcThreadSafety<Dep>, ResolveErrorKind>
+    where
+        Dep: SendSafety + SyncSafety + 'static,
+        F: Future<Output = Result<RcThreadSafety<Dep>, ResolveErrorKind>> + SendSafety,
+    {
+        let type_info = TypeInfo::of::<Dep>();
+        let config = &data.metadata.config;
+        let finalizer = &data.finalizer;
+
         trace!("Lock instantiator call");
         let inst_call_lock = self.per_type_locks.get_for(&type_info, &data.metadata);
         let _guard = inst_call_lock.lock().await;
@@ -211,7 +252,7 @@ impl Container {
             return Ok(dependency);
         }
 
-        let dependency = match instantiator.call_shared::<Dep>(self, &type_info).await {
+        let dependency = match instantiate().await {
             Ok(dependency) => dependency,
             Err(err) => {
                 error!(dependency = type_info.name, scope = self.inner.scope_data.name, error = %err, "Failed to resolve dependency");

@@ -1,19 +1,32 @@
-use super::{InstError, Instantiator, InstantiatorFuture, RegistrationInstantiator};
+use super::{InstError, Instantiator, InstantiatorFuture, RegistrationInstantiator, ResolveFuture};
 use crate::{
     async_impl::Container,
-    registry::RegistrationId,
+    errors::InstantiatorErrorKind,
+    registry::{AsyncInstantiatorData, RegistrationId},
     utils::{
         future::BoxFuture,
         shared_slice::SharedSlice,
         thread_safety::{RcAnyThreadSafety, RcThreadSafety, SendSafety, SyncSafety},
     },
-    DependencyResolver, TypeInfo,
+    DependencyResolver, ResolveErrorKind, TypeInfo,
 };
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
-use core::{any::Any, marker::PhantomData};
+use core::{
+    any::{Any, TypeId},
+    marker::PhantomData,
+};
 
 trait LinkedCall: SendSafety + SyncSafety {
     fn call<'a>(&'a self, container: &'a Container, edges: &'a [RegistrationId]) -> InstantiatorFuture<'a>;
+
+    fn resolve<'a>(
+        &'a self,
+        container: &'a Container,
+        data: &'a AsyncInstantiatorData,
+        edges: &'a [RegistrationId],
+        expected: &TypeInfo,
+    ) -> Option<ResolveFuture<'a>>;
+
     fn call_shared<'a>(
         &'a self,
         container: &'a Container,
@@ -35,6 +48,35 @@ where
     fn call<'a>(&'a self, container: &'a Container, edges: &'a [RegistrationId]) -> InstantiatorFuture<'a> {
         let future = self.inst.instantiate_linked(container, edges);
         Box::pin(async move { future.await.map(|out| Box::new(out) as Box<dyn Any>) })
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        container: &'a Container,
+        data: &'a AsyncInstantiatorData,
+        edges: &'a [RegistrationId],
+        expected: &TypeInfo,
+    ) -> Option<ResolveFuture<'a>> {
+        if expected.id != TypeId::of::<Inst::Provides>() {
+            return None;
+        }
+
+        Some(Box::pin(async move {
+            container
+                .get_in_scope(data, || async {
+                    match self.inst.instantiate_linked(container, edges).await {
+                        Ok(dependency) => Ok(RcThreadSafety::new(dependency)),
+                        Err(InstantiatorErrorKind::Deps(err)) => {
+                            Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Deps(Box::new(err))))
+                        }
+                        Err(InstantiatorErrorKind::Factory(err)) => {
+                            Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Factory(err)))
+                        }
+                    }
+                })
+                .await
+                .map(|dependency| dependency as RcAnyThreadSafety)
+        }))
     }
 
     fn call_shared<'a>(
@@ -71,6 +113,15 @@ impl RegistrationInstantiator {
 }
 
 impl ErasedInstantiator {
+    pub(in crate::async_impl) fn resolve<'a>(
+        &'a self,
+        container: &'a Container,
+        data: &'a AsyncInstantiatorData,
+        expected: &TypeInfo,
+    ) -> Option<ResolveFuture<'a>> {
+        self.inst.resolve(container, data, &self.edges, expected)
+    }
+
     #[inline]
     pub(super) fn call<'a>(&'a self, container: &'a Container) -> InstantiatorFuture<'a> {
         self.inst.call(container, &self.edges)
