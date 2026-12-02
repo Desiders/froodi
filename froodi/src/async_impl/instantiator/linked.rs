@@ -1,37 +1,27 @@
-use super::{InstError, Instantiator, InstantiatorFuture, RegistrationInstantiator, ResolveFuture};
+use super::{Instantiator, InstantiatorFuture, RegistrationInstantiator, ResolveFuture};
 use crate::{
     async_impl::Container,
     errors::InstantiatorErrorKind,
     registry::{AsyncInstantiatorData, RegistrationId},
     utils::{
-        future::BoxFuture,
         shared_slice::SharedSlice,
         thread_safety::{RcAnyThreadSafety, RcThreadSafety, SendSafety, SyncSafety},
     },
     DependencyResolver, ResolveErrorKind, TypeInfo,
 };
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
-use core::{
-    any::{Any, TypeId},
-    marker::PhantomData,
-};
+use core::{any::Any, marker::PhantomData};
 
 trait LinkedCall: SendSafety + SyncSafety {
     fn call<'a>(&'a self, container: &'a Container, edges: &'a [RegistrationId]) -> InstantiatorFuture<'a>;
 
-    fn resolve<'a>(
+    fn call_shared<'a>(
         &'a self,
         container: &'a Container,
         data: &'a AsyncInstantiatorData,
         edges: &'a [RegistrationId],
-        expected: &TypeInfo,
-    ) -> Option<ResolveFuture<'a>>;
-
-    fn call_shared<'a>(
-        &'a self,
-        container: &'a Container,
-        edges: &'a [RegistrationId],
-    ) -> BoxFuture<'a, Result<RcAnyThreadSafety, InstError>>;
+        type_info: TypeInfo,
+    ) -> Result<ResolveFuture<'a>, ResolveErrorKind>;
 }
 
 struct InstAdapter<Inst, Deps> {
@@ -50,42 +40,27 @@ where
         Box::pin(async move { future.await.map(|out| Box::new(out) as Box<dyn Any>) })
     }
 
-    fn resolve<'a>(
+    fn call_shared<'a>(
         &'a self,
         container: &'a Container,
         data: &'a AsyncInstantiatorData,
         edges: &'a [RegistrationId],
-        expected: &TypeInfo,
-    ) -> Option<ResolveFuture<'a>> {
-        if expected.id != TypeId::of::<Inst::Provides>() {
-            return None;
+        type_info: TypeInfo,
+    ) -> Result<ResolveFuture<'a>, ResolveErrorKind> {
+        let actual = TypeInfo::of::<Inst::Provides>();
+        if actual.id != type_info.id {
+            return Err(ResolveErrorKind::IncorrectType {
+                expected: type_info,
+                actual,
+            });
         }
-
-        Some(Box::pin(async move {
-            container
-                .get_in_scope(data, || async {
-                    match self.inst.instantiate_linked(container, edges).await {
-                        Ok(dependency) => Ok(RcThreadSafety::new(dependency)),
-                        Err(InstantiatorErrorKind::Deps(err)) => {
-                            Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Deps(Box::new(err))))
-                        }
-                        Err(InstantiatorErrorKind::Factory(err)) => {
-                            Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Factory(err)))
-                        }
-                    }
-                })
-                .await
-                .map(|dependency| dependency as RcAnyThreadSafety)
-        }))
-    }
-
-    fn call_shared<'a>(
-        &'a self,
-        container: &'a Container,
-        edges: &'a [RegistrationId],
-    ) -> BoxFuture<'a, Result<RcAnyThreadSafety, InstError>> {
-        let future = self.inst.instantiate_linked(container, edges);
-        Box::pin(async move { future.await.map(|out| RcThreadSafety::new(out) as RcAnyThreadSafety) })
+        Ok(Box::pin(container.get_in_scope(data, type_info, move || async move {
+            match self.inst.instantiate_linked(container, edges).await {
+                Ok(dependency) => Ok(RcThreadSafety::new(dependency) as RcAnyThreadSafety),
+                Err(InstantiatorErrorKind::Deps(err)) => Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Deps(Box::new(err)))),
+                Err(InstantiatorErrorKind::Factory(err)) => Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Factory(err))),
+            }
+        })))
     }
 }
 
@@ -113,23 +88,19 @@ impl RegistrationInstantiator {
 }
 
 impl ErasedInstantiator {
-    pub(in crate::async_impl) fn resolve<'a>(
-        &'a self,
-        container: &'a Container,
-        data: &'a AsyncInstantiatorData,
-        expected: &TypeInfo,
-    ) -> Option<ResolveFuture<'a>> {
-        self.inst.resolve(container, data, &self.edges, expected)
-    }
-
     #[inline]
     pub(super) fn call<'a>(&'a self, container: &'a Container) -> InstantiatorFuture<'a> {
         self.inst.call(container, &self.edges)
     }
 
     #[inline]
-    pub(super) fn call_shared<'a>(&'a self, container: &'a Container) -> BoxFuture<'a, Result<RcAnyThreadSafety, InstError>> {
-        self.inst.call_shared(container, &self.edges)
+    pub(super) fn call_shared<'a>(
+        &'a self,
+        container: &'a Container,
+        data: &'a AsyncInstantiatorData,
+        type_info: TypeInfo,
+    ) -> Result<ResolveFuture<'a>, ResolveErrorKind> {
+        self.inst.call_shared(container, data, &self.edges, type_info)
     }
 
     pub(crate) fn remap(&mut self, ids: &BTreeMap<TypeInfo, RegistrationId>) {

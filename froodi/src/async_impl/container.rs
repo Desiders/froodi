@@ -8,12 +8,11 @@ use core::{
     any::Any,
     cmp::Ordering,
     future::{poll_fn, Future},
-    pin::Pin,
     task::{ready, Poll},
 };
 use tracing::{debug, error, trace};
 
-use super::instantiator::{InstantiatorFuture, RegistrationInstantiator, ResolveFuture};
+use super::instantiator::{InstantiatorFuture, ResolveFuture};
 #[cfg(feature = "thread_safe")]
 use crate::lock::PerTypeSyncLocks;
 use crate::registry::{finish, IntoRegistry};
@@ -24,9 +23,9 @@ use crate::{
     context::Context,
     errors::{InstantiatorErrorKind, ResolveErrorKind, ScopeErrorKind, ScopeWithErrorKind},
     lock::{LocalLock, PerTypeAsyncLocks},
-    registry::{AsyncInstantiatorData as InstantiatorData, RegistrationMetadata, Registry, Selection},
+    registry::{AsyncInstantiatorData as InstantiatorData, Registry, Selection},
     scope::{Scope, ScopeData, ScopeDataWithChildScopesData},
-    utils::thread_safety::{RcThreadSafety, SendSafety, SyncSafety},
+    utils::thread_safety::{RcAnyThreadSafety, RcThreadSafety, SendSafety, SyncSafety},
 };
 
 #[derive(Clone)]
@@ -143,11 +142,6 @@ impl Container {
         &'a self,
         selected: Selection<&'a InstantiatorData>,
     ) -> impl Future<Output = Result<RcThreadSafety<Dep>, ResolveErrorKind>> + SendSafety + 'a {
-        enum Cold<'a, F> {
-            Linked(ResolveFuture<'a>),
-            Typed(Pin<Box<F>>),
-        }
-
         let mut cold = None;
         // Check the cache on first poll; box only the cold path to keep this future Unpin.
         poll_fn(move |cx| {
@@ -169,76 +163,61 @@ impl Container {
                             self.sync.get_selected(Selection::Indexed(None))
                         });
                     };
-                    let linked = match &data.instantiator {
-                        RegistrationInstantiator::Linked(inst) if data.metadata.scope_data.priority == self.inner.scope_data.priority => {
-                            inst.resolve(self, data, &type_info)
-                        }
-                        _ => None,
-                    };
-                    cold.insert(match linked {
-                        Some(future) => Cold::Linked(future),
-                        None => Cold::Typed(Box::pin(self.get_selected_cold(data))),
-                    })
+                    cold.insert(self.get_selected_cold::<Dep>(type_info, data)?)
                 }
                 Some(future) => future,
             };
-            match future {
-                Cold::Linked(future) => {
-                    let dependency = ready!(future.as_mut().poll(cx))?;
-                    Poll::Ready(dependency.downcast::<Dep>().map_err(|actual| ResolveErrorKind::IncorrectType {
-                        expected: TypeInfo::of::<Dep>(),
-                        actual: TypeInfo::of_val::<dyn Any>(&*actual),
-                    }))
-                }
-                Cold::Typed(future) => future.as_mut().poll(cx),
-            }
+            let dependency = ready!(future.as_mut().poll(cx))?;
+            Poll::Ready(dependency.downcast::<Dep>().map_err(|actual| ResolveErrorKind::IncorrectType {
+                expected: TypeInfo::of::<Dep>(),
+                actual: TypeInfo::of_val::<dyn Any>(&*actual),
+            }))
         })
     }
 
-    async fn get_selected_cold<Dep: SendSafety + SyncSafety + 'static>(
-        &self,
-        data: &InstantiatorData,
-    ) -> Result<RcThreadSafety<Dep>, ResolveErrorKind> {
-        let type_info = TypeInfo::of::<Dep>();
-        let InstantiatorData {
-            instantiator,
-            metadata: RegistrationMetadata { config, scope_data, .. },
-            ..
-        } = data;
-
-        let current_priority = self.inner.scope_data.priority;
-        let dep_priority = scope_data.priority;
-
-        if current_priority > dep_priority {
-            let parent = self.ancestor(dep_priority);
-            let dependency = parent.get_selected::<Dep>(Selection::Indexed(Some(data))).await?;
-            if config.cache_provides {
-                self.inner.cache.write().insert_rc(type_info.id, dependency.clone());
+    fn get_selected_cold<'a, Dep: SendSafety + SyncSafety + 'static>(
+        &'a self,
+        type_info: TypeInfo,
+        data: &'a InstantiatorData,
+    ) -> Result<ResolveFuture<'a>, ResolveErrorKind> {
+        let scope = self.inner.scope_data;
+        let dep_scope = data.metadata.scope_data;
+        match scope.priority.cmp(&dep_scope.priority) {
+            Ordering::Equal => {
+                let dep_name = type_info.name;
+                data.instantiator.call_shared::<Dep>(self, data, type_info).map_err(|err| {
+                    error!(dependency = dep_name, scope = scope.name, error = %err, "Failed to resolve dependency");
+                    err
+                })
             }
-            return Ok(dependency);
+            Ordering::Greater => Ok(Box::pin(async move {
+                let parent = self.ancestor(dep_scope.priority);
+                let dependency = parent.get_selected::<Dep>(Selection::Indexed(Some(data))).await?;
+                if data.metadata.config.cache_provides {
+                    self.inner.cache.write().insert_rc(type_info.id, dependency.clone());
+                }
+                Ok(dependency as RcAnyThreadSafety)
+            })),
+            Ordering::Less => {
+                let err = ResolveErrorKind::NoAccessible {
+                    expected_scope_data: dep_scope,
+                    actual_scope_data: scope,
+                };
+                error!(dependency = type_info.name, scope = scope.name, error = %err, "Failed to resolve dependency");
+                Err(err)
+            }
         }
-        if dep_priority > current_priority {
-            let err = ResolveErrorKind::NoAccessible {
-                expected_scope_data: *scope_data,
-                actual_scope_data: self.inner.scope_data,
-            };
-            error!(dependency = type_info.name, scope = self.inner.scope_data.name, error = %err, "Failed to resolve dependency");
-            return Err(err);
-        }
-
-        self.get_in_scope(data, || instantiator.call_shared(self, &type_info)).await
     }
 
-    pub(super) async fn get_in_scope<Dep, F>(
+    pub(super) async fn get_in_scope<F>(
         &self,
         data: &InstantiatorData,
+        type_info: TypeInfo,
         instantiate: impl FnOnce() -> F + SendSafety,
-    ) -> Result<RcThreadSafety<Dep>, ResolveErrorKind>
+    ) -> Result<RcAnyThreadSafety, ResolveErrorKind>
     where
-        Dep: SendSafety + SyncSafety + 'static,
-        F: Future<Output = Result<RcThreadSafety<Dep>, ResolveErrorKind>> + SendSafety,
+        F: Future<Output = Result<RcAnyThreadSafety, ResolveErrorKind>> + SendSafety,
     {
-        let type_info = TypeInfo::of::<Dep>();
         let config = &data.metadata.config;
         let finalizer = &data.finalizer;
 
@@ -246,23 +225,27 @@ impl Container {
         let inst_call_lock = self.per_type_locks.get_for(&type_info, &data.metadata);
         let _guard = inst_call_lock.lock().await;
 
-        let cached = self.inner.cache.read().get(&type_info.id);
+        let cached = self
+            .inner
+            .cache
+            .read()
+            .map
+            .get(&type_info.id)
+            .filter(|value| value.as_ref().type_id() == type_info.id)
+            .cloned();
         if let Some(dependency) = cached {
             debug!("Found in cache after lock");
             return Ok(dependency);
         }
 
-        let dependency = match instantiate().await {
-            Ok(dependency) => dependency,
-            Err(err) => {
-                error!(dependency = type_info.name, scope = self.inner.scope_data.name, error = %err, "Failed to resolve dependency");
-                return Err(err);
-            }
-        };
+        let dependency = instantiate().await.map_err(|err| {
+            error!(dependency = type_info.name, scope = self.inner.scope_data.name, error = %err, "Failed to resolve dependency");
+            err
+        })?;
         if config.cache_provides || finalizer.is_some() {
             let mut cache = self.inner.cache.write();
             if config.cache_provides {
-                cache.insert_rc(type_info.id, dependency.clone());
+                cache.map.insert(type_info.id, dependency.clone());
                 debug!("Cached");
             }
             if finalizer.is_some() {
