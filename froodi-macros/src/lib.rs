@@ -157,7 +157,7 @@ pub fn injectable(_attr: TokenStream, item: TokenStream) -> TokenStream {
 /// or an asynchronous finalizer for a struct marked with `#[di(async)]`.
 #[proc_macro_derive(Construct, attributes(di))]
 pub fn derive_construct(input: TokenStream) -> TokenStream {
-    expand_with(input, provide::expand)
+    expand_with(input, |input| provide::expand(&input))
 }
 
 /// Declares providers and composes them into a registry.
@@ -347,7 +347,7 @@ pub fn registry(input: TokenStream) -> TokenStream {
 /// not have typed parameters, generics, or lifetime parameters.
 #[proc_macro_attribute]
 pub fn fragment(attr: TokenStream, item: TokenStream) -> TokenStream {
-    expand_with(attr, |fragment| fragment::expand(fragment, item.into()))
+    expand_with(attr, |fragment| fragment::expand(&fragment, item.into()))
 }
 
 fn expand_with<F, I, K>(input: TokenStream, f: F) -> TokenStream

@@ -90,23 +90,23 @@ fn criterion_benchmark(c: &mut Criterion) {
     group.bench_function(BenchmarkId::new("get_many", THREADS), |b| {
         struct A(Arc<B>, Arc<C>);
         struct B(i32);
-        struct C(Arc<CA>);
-        struct CA(Arc<CAA>);
-        struct CAA(Arc<CAAA>);
-        struct CAAA(Arc<CAAAA>);
-        struct CAAAA(Arc<CAAAAA>);
-        struct CAAAAA;
+        struct C(Arc<Ca>);
+        struct Ca(Arc<Caa>);
+        struct Caa(Arc<Caaa>);
+        struct Caaa(Arc<Caaaa>);
+        struct Caaaa(Arc<Caaaaa>);
+        struct Caaaaa;
 
         let container = Container::new(registry! {
-            scope(Runtime) [ provide(async || Ok(CAAAAA)) ],
-            scope(App) [ provide(async |Inject(caaaaa): Inject<CAAAAA>| Ok(CAAAA(caaaaa))) ],
-            scope(Session) [ provide(async |Inject(caaaa): Inject<CAAAA>| Ok(CAAA(caaaa))) ],
+            scope(Runtime) [ provide(async || Ok(Caaaaa)) ],
+            scope(App) [ provide(async |Inject(caaaaa): Inject<Caaaaa>| Ok(Caaaa(caaaaa))) ],
+            scope(Session) [ provide(async |Inject(caaaa): Inject<Caaaa>| Ok(Caaa(caaaa))) ],
             scope(Request) [
-                provide(async |Inject(caaa): Inject<CAAA>| Ok(CAA(caaa))),
-                provide(async |Inject(caa): Inject<CAA>| Ok(CA(caa))),
+                provide(async |Inject(caaa): Inject<Caaa>| Ok(Caa(caaa))),
+                provide(async |Inject(caa): Inject<Caa>| Ok(Ca(caa))),
             ],
             scope(Action) [
-                provide(async |Inject(ca): Inject<CA>| Ok(C(ca))),
+                provide(async |Inject(ca): Inject<Ca>| Ok(C(ca))),
                 provide(async || Ok(B(2))),
             ],
             scope(Step) [
@@ -170,23 +170,23 @@ fn criterion_benchmark(c: &mut Criterion) {
     group.bench_function(BenchmarkId::new("get_transient_many", THREADS), |b| {
         struct A(B, C);
         struct B(i32);
-        struct C(CA);
-        struct CA(CAA);
-        struct CAA(CAAA);
-        struct CAAA(CAAAA);
-        struct CAAAA(CAAAAA);
-        struct CAAAAA;
+        struct C(Ca);
+        struct Ca(Caa);
+        struct Caa(Caaa);
+        struct Caaa(Caaaa);
+        struct Caaaa(Caaaaa);
+        struct Caaaaa;
 
         let container = Container::new(registry! {
-            scope(Runtime) [ provide(async || Ok(CAAAAA)) ],
-            scope(App) [ provide(async |InjectTransient(caaaaa): InjectTransient<CAAAAA>| Ok(CAAAA(caaaaa))) ],
-            scope(Session) [ provide(async |InjectTransient(caaaa): InjectTransient<CAAAA>| Ok(CAAA(caaaa))) ],
+            scope(Runtime) [ provide(async || Ok(Caaaaa)) ],
+            scope(App) [ provide(async |InjectTransient(caaaaa): InjectTransient<Caaaaa>| Ok(Caaaa(caaaaa))) ],
+            scope(Session) [ provide(async |InjectTransient(caaaa): InjectTransient<Caaaa>| Ok(Caaa(caaaa))) ],
             scope(Request) [
-                provide(async |InjectTransient(caaa): InjectTransient<CAAA>| Ok(CAA(caaa))),
-                provide(async |InjectTransient(caa): InjectTransient<CAA>| Ok(CA(caa))),
+                provide(async |InjectTransient(caaa): InjectTransient<Caaa>| Ok(Caa(caaa))),
+                provide(async |InjectTransient(caa): InjectTransient<Caa>| Ok(Ca(caa))),
             ],
             scope(Action) [
-                provide(async |InjectTransient(ca): InjectTransient<CA>| Ok(C(ca))),
+                provide(async |InjectTransient(ca): InjectTransient<Ca>| Ok(C(ca))),
                 provide(async || Ok(B(2))),
             ],
             scope(Step) [

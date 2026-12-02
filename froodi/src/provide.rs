@@ -9,8 +9,6 @@ use crate::{
     Container, Dependency, DependencyResolver, Inject, InstantiateErrorKind, Instantiator, ResolveErrorKind,
 };
 use alloc::collections::BTreeSet;
-#[cfg(feature = "async")]
-use core::future::Future;
 use core::marker::PhantomData;
 
 mod sealed {
@@ -103,9 +101,11 @@ impl<Inst: Instantiator<Deps> + SendSafety, Deps: DependencyResolver + SendSafet
     type Provides = Inst::Provides;
     type Error = Inst::Error;
 
+    // Field assembly is synchronous after async dependency resolution.
+    #[allow(clippy::unused_async_trait_impl)]
     #[inline]
-    fn instantiate(&mut self, dependencies: Deps) -> impl Future<Output = Result<Self::Provides, Self::Error>> + SendSafety {
-        async move { self.inst.instantiate(dependencies) }
+    async fn instantiate(&mut self, dependencies: Deps) -> Result<Self::Provides, Self::Error> {
+        self.inst.instantiate(dependencies)
     }
 
     fn dependencies() -> BTreeSet<Dependency> {

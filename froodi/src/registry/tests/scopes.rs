@@ -12,8 +12,8 @@ use core::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 #[path = "../../../tests/ui/registry/support/scopes.rs"]
-mod scopes;
-use scopes::{App, EqualApp, Request, Root, RuntimeScope, Transaction};
+mod support;
+use support::{App, EqualApp, Request, Root, RuntimeScope, Transaction};
 
 fn service(Inject(value): Inject<u32>) -> Result<String, InstantiateErrorKind> {
     Ok(value.to_string())

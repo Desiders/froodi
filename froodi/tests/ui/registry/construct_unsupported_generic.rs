@@ -1,8 +1,10 @@
-use froodi::{Container, DefaultScope::App};
+use froodi::macros_utils::typed::Construct as _;
 
 #[derive(froodi::Construct)]
-struct Bad<T> { values: Vec<T> }
+struct Bad<T> {
+    values: Vec<T>,
+}
 
 fn main() {
-    let _ = Container::new(froodi::registry! { scope(App) [ provide::<Bad<u32>>() ] });
+    let _ = Bad::<u32>::instantiator();
 }

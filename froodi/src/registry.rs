@@ -147,11 +147,11 @@ impl Selected {
     }
 
     fn is_async(&self) -> bool {
-        #[cfg(feature = "async")]
-        if matches!(self, Self::Async(_)) {
-            return true;
+        match self {
+            #[cfg(feature = "async")]
+            Self::Async(_) => true,
+            Self::Sync(_) | Self::Missing => false,
         }
-        false
     }
 }
 
@@ -195,15 +195,11 @@ impl Entry {
     fn replace(&mut self, selected: Selected) {
         #[cfg(feature = "async")]
         match selected {
-            Selected::Sync(data) if self.selected.is_async() => {
-                self.sync = Some(Box::new(data));
-                return;
-            }
+            Selected::Sync(data) if self.selected.is_async() => self.sync = Some(Box::new(data)),
             Selected::Async(data) => {
                 if let Selected::Sync(sync) = replace(&mut self.selected, Selected::Async(data)) {
                     self.sync = Some(Box::new(sync));
                 }
-                return;
             }
             selected => self.selected = selected,
         }
@@ -488,6 +484,11 @@ impl Registry {
         ScopeDataWithChildScopesData::from_sorted(&self.scopes_data)
     }
 
+    /// Checks the registry's dependency graph and scopes.
+    ///
+    /// # Errors
+    /// Returns an error for a cycle, an unreachable scope, or a synchronous
+    /// registration that depends on an asynchronous one.
     pub fn validate(&self) -> Result<(), ValidationErrorKind> {
         self.detect_cyclic_dependencies()?;
         self.detect_unreachable_scopes()

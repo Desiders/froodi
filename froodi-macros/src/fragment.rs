@@ -59,7 +59,7 @@ impl Parse for Fragment {
     }
 }
 
-pub(crate) fn expand(fragment: Fragment, input: TokenStream) -> syn::Result<TokenStream> {
+pub(crate) fn expand(fragment: &Fragment, input: TokenStream) -> syn::Result<TokenStream> {
     let item: ItemMacro =
         syn::parse2(input).map_err(|_| syn::Error::new(fragment.name.span(), "fragment must annotate a `registry! { ... }` invocation"))?;
     if item.ident.is_some() || item.mac.path.segments.last().map_or(true, |segment| segment.ident != "registry") {
@@ -108,6 +108,7 @@ pub(crate) fn expand(fragment: Fragment, input: TokenStream) -> syn::Result<Toke
     Ok(quote! {
         #(#attributes)*
         #[doc(hidden)]
+        #[allow(unused_imports)]
         use #registry_path as _;
 
         #(#attributes)*

@@ -573,7 +573,7 @@ mod tests {
         }
 
         async fn handler(mut socket: WebSocket, container: Container, #[cfg(feature = "async")] async_container: AsyncContainer) {
-            while let Some(_) = socket.recv().await {
+            while socket.recv().await.is_some() {
                 #[cfg(feature = "async")]
                 let res = (*container.get::<i32>().unwrap() + *async_container.get::<i32>().await.unwrap())
                     .to_string()

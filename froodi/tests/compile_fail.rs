@@ -38,7 +38,6 @@ fn registration_errors() {
                     | "typed_forged"
                     | "construct_missing"
                     | "construct_duplicate"
-                    | "construct_unsupported_generic"
                     | "construct_transient_missing"
                     | "construct_transient_ambiguous"
             ) {

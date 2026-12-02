@@ -11,6 +11,8 @@ use std::{
 #[test]
 fn downstream_registry_and_renamed_dependency() {
     let native = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let froodi_version = env!("CARGO_PKG_VERSION");
+    let version = format!("={froodi_version}");
     let project = CargoProject::new("consumer");
     copy_fixture(&native.join("tests/fixtures/consumer"), &project.dir);
 
@@ -24,7 +26,7 @@ fn downstream_registry_and_renamed_dependency() {
         edition = "2021"
 
         [dependencies.froodi]
-        version = "=1.0.0-beta.18"
+        version = (version.as_str())
     };
     fs::write(enabler.join("Cargo.toml"), toml::to_string_pretty(&enabler_manifest).unwrap()).unwrap();
     let source: syn::File = syn::parse_quote! {
@@ -43,13 +45,20 @@ fn downstream_registry_and_renamed_dependency() {
 
     let packaged = std::env::var_os("FROODI_PACKAGE_DIR").map(PathBuf::from);
     let (native, macros) = if let Some(packages) = &packaged {
-        (packages.join("froodi-1.0.0-beta.18"), packages.join("froodi-macros-1.0.0"))
+        (
+            packages.join(format!("froodi-{froodi_version}")),
+            packages.join("froodi-macros-1.1.0"),
+        )
     } else {
         let macros = native.parent().unwrap().join("froodi-macros");
         (native, macros)
     };
     let manifest_path = project.dir.join("Cargo.toml");
     let mut manifest: toml::Table = toml::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    manifest["dependencies"]["di"]
+        .as_table_mut()
+        .unwrap()
+        .insert("version".into(), toml::Value::String(version));
     manifest.insert(
         "patch".into(),
         toml::Value::Table(toml::toml! {

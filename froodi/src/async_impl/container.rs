@@ -147,7 +147,8 @@ impl Container {
             let future = match &mut cold {
                 None => {
                     let type_info = TypeInfo::of::<Dep>();
-                    if let Some(dependency) = { self.inner.cache.read().get(&type_info.id) } {
+                    let cached = self.inner.cache.read().get(&type_info.id);
+                    if let Some(dependency) = cached {
                         debug!("Found in cache");
                         return Poll::Ready(Ok(dependency));
                     }
@@ -204,7 +205,8 @@ impl Container {
         let inst_call_lock = self.per_type_locks.get_for(&type_info, &data.metadata);
         let _guard = inst_call_lock.lock().await;
 
-        if let Some(dependency) = { self.inner.cache.read().get(&type_info.id) } {
+        let cached = self.inner.cache.read().get(&type_info.id);
+        if let Some(dependency) = cached {
             debug!("Found in cache after lock");
             return Ok(dependency);
         }
@@ -427,6 +429,7 @@ impl Container {
     /// rationale): starting from the next child scope, init one child container per scope until
     /// `is_target` accepts one. The first child keeps its parent open; intermediate skipped levels
     /// use `close_parent = true`. A `context`, when present, is threaded into every level.
+    #[allow(clippy::needless_pass_by_value)]
     fn build_descendant<E>(
         self,
         context: Option<Context>,
@@ -743,30 +746,30 @@ mod tests {
     async fn test_scoped_get() {
         struct A(RcThreadSafety<B>, RcThreadSafety<C>);
         struct B(i32);
-        struct C(RcThreadSafety<CA>);
-        struct CA(RcThreadSafety<CAA>);
-        struct CAA(RcThreadSafety<CAAA>);
-        struct CAAA(RcThreadSafety<CAAAA>);
-        struct CAAAA(RcThreadSafety<CAAAAA>);
-        struct CAAAAA;
+        struct C(RcThreadSafety<Ca>);
+        struct Ca(RcThreadSafety<Caa>);
+        struct Caa(RcThreadSafety<Caaa>);
+        struct Caaa(RcThreadSafety<Caaaa>);
+        struct Caaaa(RcThreadSafety<Caaaaa>);
+        struct Caaaaa;
 
         let app_container = Container::new(registry! {
             scope(Runtime) [
-                provide(async || Ok(CAAAAA)),
+                provide(async || Ok(Caaaaa)),
             ],
             scope(App) [
-                provide(async |Inject(caaaaa): Inject<CAAAAA>| Ok(CAAAA(caaaaa))),
+                provide(async |Inject(caaaaa): Inject<Caaaaa>| Ok(Caaaa(caaaaa))),
                 provide(async || Ok(B(2))),
             ],
             scope(Session) [
-                provide(async |Inject(caaaa): Inject<CAAAA>| Ok(CAAA(caaaa))),
+                provide(async |Inject(caaaa): Inject<Caaaa>| Ok(Caaa(caaaa))),
             ],
             scope(Request) [
-                provide(async |Inject(caaa): Inject<CAAA>| Ok(CAA(caaa))),
-                provide(async |Inject(caa): Inject<CAA>| Ok(CA(caa))),
+                provide(async |Inject(caaa): Inject<Caaa>| Ok(Caa(caaa))),
+                provide(async |Inject(caa): Inject<Caa>| Ok(Ca(caa))),
             ],
             scope(Action) [
-                provide(async |Inject(ca): Inject<CA>| Ok(C(ca))),
+                provide(async |Inject(ca): Inject<Ca>| Ok(C(ca))),
             ],
             scope(Step) [
                 provide(async |Inject(b): Inject<B>, Inject(c): Inject<C>| Ok(A(b, c))),
@@ -777,11 +780,11 @@ mod tests {
         let step_container = action_container.clone().enter_build().unwrap();
 
         let _ = step_container.get::<A>().await.unwrap();
-        let _ = step_container.get::<CAAAAA>().await.unwrap();
-        let _ = step_container.get::<CAAAA>().await.unwrap();
-        let _ = step_container.get::<CAAA>().await.unwrap();
-        let _ = step_container.get::<CAA>().await.unwrap();
-        let _ = step_container.get::<CA>().await.unwrap();
+        let _ = step_container.get::<Caaaaa>().await.unwrap();
+        let _ = step_container.get::<Caaaa>().await.unwrap();
+        let _ = step_container.get::<Caaa>().await.unwrap();
+        let _ = step_container.get::<Caa>().await.unwrap();
+        let _ = step_container.get::<Ca>().await.unwrap();
         let _ = step_container.get::<C>().await.unwrap();
         let _ = step_container.get::<B>().await.unwrap();
     }
@@ -791,30 +794,30 @@ mod tests {
     async fn test_async_scoped_get() {
         struct A(RcThreadSafety<B>, RcThreadSafety<C>);
         struct B(i32);
-        struct C(RcThreadSafety<CA>);
-        struct CA(RcThreadSafety<CAA>);
-        struct CAA(RcThreadSafety<CAAA>);
-        struct CAAA(RcThreadSafety<CAAAA>);
-        struct CAAAA(RcThreadSafety<CAAAAA>);
-        struct CAAAAA;
+        struct C(RcThreadSafety<Ca>);
+        struct Ca(RcThreadSafety<Caa>);
+        struct Caa(RcThreadSafety<Caaa>);
+        struct Caaa(RcThreadSafety<Caaaa>);
+        struct Caaaa(RcThreadSafety<Caaaaa>);
+        struct Caaaaa;
 
         let app_container = Container::new(registry! {
             scope(Runtime) [
-                provide(async || Ok(CAAAAA)),
+                provide(async || Ok(Caaaaa)),
             ],
             scope(App) [
-                provide(async |Inject(caaaaa): Inject<CAAAAA>| Ok(CAAAA(caaaaa))),
+                provide(async |Inject(caaaaa): Inject<Caaaaa>| Ok(Caaaa(caaaaa))),
                 provide(async || Ok(B(2))),
             ],
             scope(Session) [
-                provide(async |Inject(caaaa): Inject<CAAAA>| Ok(CAAA(caaaa))),
+                provide(async |Inject(caaaa): Inject<Caaaa>| Ok(Caaa(caaaa))),
             ],
             scope(Request) [
-                provide(async |Inject(caaa): Inject<CAAA>| Ok(CAA(caaa))),
-                provide(async |Inject(caa): Inject<CAA>| Ok(CA(caa))),
+                provide(async |Inject(caaa): Inject<Caaa>| Ok(Caa(caaa))),
+                provide(async |Inject(caa): Inject<Caa>| Ok(Ca(caa))),
             ],
             scope(Action) [
-                provide(async |Inject(ca): Inject<CA>| Ok(C(ca))),
+                provide(async |Inject(ca): Inject<Ca>| Ok(C(ca))),
             ],
             scope(Step) [
                 provide(async |Inject(b): Inject<B>, Inject(c): Inject<C>| Ok(A(b, c))),
@@ -825,11 +828,11 @@ mod tests {
         let step_container = action_container.clone().enter_build().unwrap();
 
         let _ = step_container.get::<A>().await.unwrap();
-        let _ = step_container.get::<CAAAAA>().await.unwrap();
-        let _ = step_container.get::<CAAAA>().await.unwrap();
-        let _ = step_container.get::<CAAA>().await.unwrap();
-        let _ = step_container.get::<CAA>().await.unwrap();
-        let _ = step_container.get::<CA>().await.unwrap();
+        let _ = step_container.get::<Caaaaa>().await.unwrap();
+        let _ = step_container.get::<Caaaa>().await.unwrap();
+        let _ = step_container.get::<Caaa>().await.unwrap();
+        let _ = step_container.get::<Caa>().await.unwrap();
+        let _ = step_container.get::<Ca>().await.unwrap();
         let _ = step_container.get::<C>().await.unwrap();
         let _ = step_container.get::<B>().await.unwrap();
     }
