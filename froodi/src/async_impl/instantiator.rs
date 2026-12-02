@@ -13,10 +13,10 @@ use crate::{
     dependency::Dependency,
     dependency_resolver::DependencyResolver,
     errors::{InstantiateErrorKind, InstantiatorErrorKind},
-    registry::RegistrationId,
+    registry::{AsyncInstantiatorData, RegistrationId},
     utils::{
         future::BoxFuture,
-        thread_safety::{RcThreadSafety, SendSafety, SyncSafety},
+        thread_safety::{RcAnyThreadSafety, RcThreadSafety, SendSafety, SyncSafety},
     },
     ResolveErrorKind, TypeInfo,
 };
@@ -141,6 +141,7 @@ impl From<BoxedCloneInstantiator<ResolveErrorKind, InstantiateErrorKind>> for Re
 
 type InstError = InstantiatorErrorKind<ResolveErrorKind, InstantiateErrorKind>;
 pub(super) type InstantiatorFuture<'a> = BoxFuture<'a, Result<Box<dyn Any>, InstError>>;
+pub(super) type ResolveFuture<'a> = BoxFuture<'a, Result<RcAnyThreadSafety, ResolveErrorKind>>;
 
 impl RegistrationInstantiator {
     #[allow(clippy::manual_async_fn)]
@@ -163,33 +164,29 @@ impl RegistrationInstantiator {
         }
     }
 
-    pub(super) async fn call_shared<Dep: SendSafety + SyncSafety + 'static>(
-        &self,
-        container: &Container,
-        type_info: &TypeInfo,
-    ) -> Result<RcThreadSafety<Dep>, ResolveErrorKind> {
+    pub(super) fn call_shared<'a, Dep: SendSafety + SyncSafety + 'static>(
+        &'a self,
+        container: &'a Container,
+        data: &'a AsyncInstantiatorData,
+        type_info: TypeInfo,
+    ) -> Result<ResolveFuture<'a>, ResolveErrorKind> {
         match self {
-            Self::Linked(inst) => match inst.call_shared(container).await {
-                Ok(dependency) => dependency
-                    .downcast::<Dep>()
-                    .map_err(|incorrect_type| ResolveErrorKind::IncorrectType {
-                        expected: type_info.clone(),
-                        actual: TypeInfo::of_val::<dyn Any>(&*incorrect_type),
-                    }),
-                Err(InstantiatorErrorKind::Deps(err)) => Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Deps(Box::new(err)))),
-                Err(InstantiatorErrorKind::Factory(err)) => Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Factory(err))),
-            },
-            Self::Runtime(_) => match self.call(container).await {
-                Ok(dependency) => match dependency.downcast::<Dep>() {
-                    Ok(dependency) => Ok(RcThreadSafety::new(*dependency)),
-                    Err(incorrect_type) => Err(ResolveErrorKind::IncorrectType {
-                        expected: type_info.clone(),
-                        actual: TypeInfo::of_val(&*incorrect_type),
-                    }),
-                },
-                Err(InstantiatorErrorKind::Deps(err)) => Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Deps(Box::new(err)))),
-                Err(InstantiatorErrorKind::Factory(err)) => Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Factory(err))),
-            },
+            Self::Linked(inst) => inst.call_shared(container, data, type_info),
+            Self::Runtime(_) => Ok(Box::pin(container.get_in_scope(data, type_info, move || async move {
+                match self.call(container).await {
+                    Ok(dependency) => dependency
+                        .downcast::<Dep>()
+                        .map(|dependency| RcThreadSafety::new(*dependency) as RcAnyThreadSafety)
+                        .map_err(|actual| ResolveErrorKind::IncorrectType {
+                            expected: TypeInfo::of::<Dep>(),
+                            actual: TypeInfo::of_val(&*actual),
+                        }),
+                    Err(InstantiatorErrorKind::Deps(err)) => {
+                        Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Deps(Box::new(err))))
+                    }
+                    Err(InstantiatorErrorKind::Factory(err)) => Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Factory(err))),
+                }
+            }))),
         }
     }
 }
