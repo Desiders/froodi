@@ -6,15 +6,19 @@ use crate::{
         shared_slice::SharedSlice,
         thread_safety::{RcThreadSafety, SendSafety, SyncSafety},
     },
-    Container, DependencyResolver, InstantiateErrorKind, ResolveErrorKind, TypeInfo,
+    Container, DependencyResolver, ResolveErrorKind, TypeInfo,
 };
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::{any::Any, marker::PhantomData};
 
-type InstError = InstantiatorErrorKind<ResolveErrorKind, InstantiateErrorKind>;
-
 trait LinkedCall: SendSafety + SyncSafety {
-    fn call(&self, container: &Container, edges: &[RegistrationId]) -> Result<Box<dyn Any>, InstError>;
+    fn call(
+        &self,
+        container: &Container,
+        edges: &[RegistrationId],
+        expected: &TypeInfo,
+        output: &mut dyn Any,
+    ) -> Result<(), ResolveErrorKind>;
 }
 
 struct InstAdapter<Inst, Deps> {
@@ -27,10 +31,27 @@ where
     Inst: Instantiator<Deps> + SendSafety + SyncSafety,
     Deps: DependencyResolver + 'static,
 {
-    fn call(&self, container: &Container, edges: &[RegistrationId]) -> Result<Box<dyn Any>, InstError> {
-        self.inst
-            .instantiate_linked(container, edges)
-            .map(|out| Box::new(out) as Box<dyn Any>)
+    fn call(
+        &self,
+        container: &Container,
+        edges: &[RegistrationId],
+        expected: &TypeInfo,
+        output: &mut dyn Any,
+    ) -> Result<(), ResolveErrorKind> {
+        let value = self.inst.instantiate_linked(container, edges).map_err(|err| {
+            ResolveErrorKind::Instantiator(match err {
+                InstantiatorErrorKind::Deps(err) => InstantiatorErrorKind::Deps(Box::new(err)),
+                InstantiatorErrorKind::Factory(err) => InstantiatorErrorKind::Factory(err),
+            })
+        })?;
+        let output = output
+            .downcast_mut::<Option<Inst::Provides>>()
+            .ok_or_else(|| ResolveErrorKind::IncorrectType {
+                expected: expected.clone(),
+                actual: TypeInfo::of::<Inst::Provides>(),
+            })?;
+        *output = Some(value);
+        Ok(())
     }
 }
 
@@ -58,8 +79,10 @@ impl RegistrationInstantiator {
 
 impl ErasedInstantiator {
     #[inline]
-    pub(super) fn call(&self, container: &Container) -> Result<Box<dyn Any>, InstError> {
-        self.inst.call(container, &self.edges)
+    pub(super) fn call<Dep: 'static>(&self, container: &Container, expected: &TypeInfo) -> Result<Dep, ResolveErrorKind> {
+        let mut output = None::<Dep>;
+        self.inst.call(container, &self.edges, expected, &mut output)?;
+        Ok(output.expect("linked instantiator should write its result"))
     }
 
     pub(crate) fn remap(&mut self, ids: &BTreeMap<TypeInfo, RegistrationId>) {

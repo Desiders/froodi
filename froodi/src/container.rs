@@ -16,7 +16,7 @@ use crate::{
     any::TypeInfo,
     cache::Resolved,
     context::Context,
-    errors::{InstantiatorErrorKind, ResolveErrorKind, ScopeErrorKind, ScopeWithErrorKind},
+    errors::{ResolveErrorKind, ScopeErrorKind, ScopeWithErrorKind},
     lock::LocalLock,
     registry::{InstantiatorData, RegistrationMetadata, Registry, Selection},
     scope::{Scope, ScopeData, ScopeDataWithChildScopesData},
@@ -193,46 +193,28 @@ impl Container {
             }
         }
 
-        match instantiator.call(self) {
-            Ok(dependency) => match dependency.downcast::<Dep>() {
-                Ok(dependency) => {
-                    let dependency = RcThreadSafety::new(*dependency);
-                    let cache_provides = config.cache_provides;
-                    let has_finalizer = finalizer.is_some();
-                    if cache_provides || has_finalizer {
-                        let mut cache = self.inner.cache.write();
-                        if cache_provides {
-                            cache.insert_rc(type_info.id, dependency.clone());
-                            debug!("Cached");
-                        }
-                        if has_finalizer {
-                            cache.push_resolved(Resolved {
-                                type_info,
-                                dependency: dependency.clone(),
-                            });
-                            debug!("Pushed to resolved set");
-                        }
-                    }
-                    Ok(dependency)
-                }
-                Err(incorrect_type) => {
-                    let err = ResolveErrorKind::IncorrectType {
-                        expected: type_info,
-                        actual: TypeInfo::of_val(&*incorrect_type),
-                    };
-                    error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve dependency");
-                    Err(err)
-                }
-            },
-            Err(InstantiatorErrorKind::Deps(err)) => {
-                error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve dependency");
-                Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Deps(Box::new(err))))
+        let dependency = instantiator.call::<Dep>(self, &type_info).map_err(|err| {
+            error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve dependency");
+            err
+        })?;
+        let dependency = RcThreadSafety::new(dependency);
+        let cache_provides = config.cache_provides;
+        let has_finalizer = finalizer.is_some();
+        if cache_provides || has_finalizer {
+            let mut cache = self.inner.cache.write();
+            if cache_provides {
+                cache.insert_rc(type_info.id, dependency.clone());
+                debug!("Cached");
             }
-            Err(InstantiatorErrorKind::Factory(err)) => {
-                error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve dependency");
-                Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Factory(err)))
+            if has_finalizer {
+                cache.push_resolved(Resolved {
+                    type_info,
+                    dependency: dependency.clone(),
+                });
+                debug!("Pushed to resolved set");
             }
         }
+        Ok(dependency)
     }
 
     /// Constructs a fresh dependency on every call.
@@ -287,27 +269,10 @@ impl Container {
             return Err(err);
         }
 
-        match instantiator.call(self) {
-            Ok(dependency) => match dependency.downcast::<Dep>() {
-                Ok(dependency) => Ok(*dependency),
-                Err(incorrect_type) => {
-                    let err = ResolveErrorKind::IncorrectType {
-                        expected: type_info,
-                        actual: TypeInfo::of_val(&*incorrect_type),
-                    };
-                    error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve transient dependency");
-                    Err(err)
-                }
-            },
-            Err(InstantiatorErrorKind::Deps(err)) => {
-                error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve transient dependency");
-                Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Deps(Box::new(err))))
-            }
-            Err(InstantiatorErrorKind::Factory(err)) => {
-                error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve transient dependency");
-                Err(ResolveErrorKind::Instantiator(InstantiatorErrorKind::Factory(err)))
-            }
-        }
+        instantiator.call(self, &type_info).map_err(|err| {
+            error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve transient dependency");
+            err
+        })
     }
 }
 

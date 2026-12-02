@@ -14,7 +14,7 @@ use crate::registry::RegistrationId;
 use crate::{
     dependency::Dependency,
     utils::thread_safety::{SendSafety, SyncSafety},
-    Container, ResolveErrorKind,
+    Container, ResolveErrorKind, TypeInfo,
 };
 
 pub trait Instantiator<Deps>: Clone + 'static
@@ -166,16 +166,25 @@ impl From<BoxedCloneInstantiator<ResolveErrorKind, InstantiateErrorKind>> for Re
 }
 
 impl RegistrationInstantiator {
-    pub(crate) fn call(
-        &self,
-        container: &Container,
-    ) -> Result<Box<dyn Any>, InstantiatorErrorKind<ResolveErrorKind, InstantiateErrorKind>> {
+    pub(crate) fn call<Dep: 'static>(&self, container: &Container, expected: &TypeInfo) -> Result<Dep, ResolveErrorKind> {
         match self {
             Self::Runtime(inst) => {
                 let container = container.clone();
-                Service::call(&mut inst.clone(), container)
+                let dependency = Service::call(&mut inst.clone(), container).map_err(|err| {
+                    ResolveErrorKind::Instantiator(match err {
+                        InstantiatorErrorKind::Deps(err) => InstantiatorErrorKind::Deps(Box::new(err)),
+                        InstantiatorErrorKind::Factory(err) => InstantiatorErrorKind::Factory(err),
+                    })
+                })?;
+                dependency
+                    .downcast::<Dep>()
+                    .map(|dependency| *dependency)
+                    .map_err(|actual| ResolveErrorKind::IncorrectType {
+                        expected: expected.clone(),
+                        actual: TypeInfo::of_val(&*actual),
+                    })
             }
-            Self::Linked(inst) => inst.call(container),
+            Self::Linked(inst) => inst.call(container, expected),
         }
     }
 }
