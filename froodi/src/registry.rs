@@ -133,17 +133,23 @@ impl Selected {
     }
 
     pub(crate) fn link_keys(&mut self, keys: &[TypeInfo]) {
-        match self {
-            Selected::Sync(data) => link_sync_keys(data, keys),
+        let (edges, linked_keys, metadata) = match self {
+            Self::Sync(InstantiatorData {
+                instantiator: RegistrationInstantiator::Linked(executor),
+                metadata,
+                ..
+            }) => (&executor.edges, &mut executor.keys, metadata),
             #[cfg(feature = "async")]
-            Selected::Async(data) => {
-                if let AsyncRegistrationInstantiator::Linked(executor) = &mut data.instantiator {
-                    executor.keys = executor.edges.iter().map(|id| keys[id.index()].clone()).collect::<Vec<_>>().into();
-                    data.metadata.set_linked_dependencies(&executor.keys);
-                }
-            }
-            Selected::Missing => (),
-        }
+            Self::Async(AsyncInstantiatorData {
+                instantiator: AsyncRegistrationInstantiator::Linked(executor),
+                metadata,
+                ..
+            }) => (&executor.edges, &mut executor.keys, metadata),
+            _ => return,
+        };
+
+        *linked_keys = edges.iter().map(|id| keys[id.index()].clone()).collect::<Vec<_>>().into();
+        metadata.set_linked_dependencies(linked_keys);
     }
 
     fn is_async(&self) -> bool {
@@ -272,13 +278,6 @@ impl Entry {
             return matches!(data.instantiator, AsyncRegistrationInstantiator::Linked(_));
         }
         false
-    }
-}
-
-fn link_sync_keys(data: &mut InstantiatorData, keys: &[TypeInfo]) {
-    if let RegistrationInstantiator::Linked(executor) = &mut data.instantiator {
-        executor.keys = executor.edges.iter().map(|id| keys[id.index()].clone()).collect::<Vec<_>>().into();
-        data.metadata.set_linked_dependencies(&executor.keys);
     }
 }
 
