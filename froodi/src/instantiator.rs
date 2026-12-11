@@ -122,37 +122,6 @@ pub const fn instance<T: Clone + 'static>(val: T) -> impl Instantiator<(), Provi
     move || Ok(val.clone())
 }
 
-/// Creates a `Box<dyn Trait>` from a value, optionally including supertraits.
-///
-/// # Syntax
-/// ```text
-/// boxed!(value; Trait [+ SuperTrait1 [+ SuperTrait2 ...]])
-/// ```
-///
-/// # Examples
-/// ```rust
-/// use froodi::boxed;
-///
-/// trait UserRepo {}
-///
-/// struct PostgresUserRepo;
-///
-/// impl UserRepo for PostgresUserRepo {}
-///
-/// // Single trait
-/// let repo1: Box<dyn UserRepo> = boxed!(PostgresUserRepo; UserRepo);
-///
-/// // Trait with supertraits
-/// let repo2: Box<dyn UserRepo + Send + Sync> = boxed!(PostgresUserRepo; UserRepo + Send + Sync);
-/// ```
-#[macro_export]
-macro_rules! boxed {
-    ($val:expr ; $tr:tt $($super_traits:tt)*) => {{
-        use $crate::macros_utils::aliases::Box;
-        Box::new($val) as Box<dyn $tr $($super_traits)*>
-    }};
-}
-
 #[derive(Clone)]
 pub(crate) enum RegistrationInstantiator {
     Runtime(BoxedCloneInstantiator<ResolveErrorKind, InstantiateErrorKind>),

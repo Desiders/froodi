@@ -247,8 +247,8 @@ fn main() {
 Use `provide::<MemoryUserDao>(boxed = dyn UserDao)` to register a constructed
 value as `Box<dyn UserDao>`. Include additional bounds in the type, as in
 `boxed = dyn UserDao + Send + Sync`. Use the same boxed type in an injection
-field or a `get` request. A custom factory can use
-`boxed!(MemoryUserDao { conn }; UserDao)` to return the same trait object.
+field or a `get` request. A custom factory can box its return value with
+`Box::new(MemoryUserDao { conn }) as Box<dyn UserDao>`.
 
 ## Features
 
