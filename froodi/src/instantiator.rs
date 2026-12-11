@@ -170,12 +170,7 @@ impl RegistrationInstantiator {
         match self {
             Self::Runtime(inst) => {
                 let container = container.clone();
-                let dependency = Service::call(&mut inst.clone(), container).map_err(|err| {
-                    ResolveErrorKind::Instantiator(match err {
-                        InstantiatorErrorKind::Deps(err) => InstantiatorErrorKind::Deps(Box::new(err)),
-                        InstantiatorErrorKind::Factory(err) => InstantiatorErrorKind::Factory(err),
-                    })
-                })?;
+                let dependency = Service::call(&mut inst.clone(), container).map_err(wrap_instantiator_error)?;
                 dependency
                     .downcast::<Dep>()
                     .map(|dependency| *dependency)
@@ -187,6 +182,13 @@ impl RegistrationInstantiator {
             Self::Linked(inst) => inst.call(container, expected),
         }
     }
+}
+
+fn wrap_instantiator_error(err: InstantiatorErrorKind<ResolveErrorKind, InstantiateErrorKind>) -> ResolveErrorKind {
+    ResolveErrorKind::Instantiator(match err {
+        InstantiatorErrorKind::Deps(err) => InstantiatorErrorKind::Deps(Box::new(err)),
+        InstantiatorErrorKind::Factory(err) => InstantiatorErrorKind::Factory(err),
+    })
 }
 
 #[cfg(test)]
