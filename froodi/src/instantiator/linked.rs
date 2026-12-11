@@ -1,6 +1,5 @@
-use super::{Instantiator, RegistrationInstantiator};
+use super::{wrap_instantiator_error, Instantiator, RegistrationInstantiator};
 use crate::{
-    errors::InstantiatorErrorKind,
     registry::RegistrationId,
     utils::{
         shared_slice::SharedSlice,
@@ -8,10 +7,12 @@ use crate::{
     },
     Container, DependencyResolver, ResolveErrorKind, TypeInfo,
 };
-use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
+use alloc::{collections::BTreeMap, vec::Vec};
 use core::{any::Any, marker::PhantomData};
 
 trait LinkedCall: SendSafety + SyncSafety {
+    /// The caller passes an empty `Option<Dep>` through `output: &mut dyn Any`.
+    /// Returning `Ok(())` guarantees the slot contains `Some(value)`.
     fn call(
         &self,
         container: &Container,
@@ -38,12 +39,7 @@ where
         expected: &TypeInfo,
         output: &mut dyn Any,
     ) -> Result<(), ResolveErrorKind> {
-        let value = self.inst.instantiate_linked(container, edges).map_err(|err| {
-            ResolveErrorKind::Instantiator(match err {
-                InstantiatorErrorKind::Deps(err) => InstantiatorErrorKind::Deps(Box::new(err)),
-                InstantiatorErrorKind::Factory(err) => InstantiatorErrorKind::Factory(err),
-            })
-        })?;
+        let value = self.inst.instantiate_linked(container, edges).map_err(wrap_instantiator_error)?;
         let output = output
             .downcast_mut::<Option<Inst::Provides>>()
             .ok_or_else(|| ResolveErrorKind::IncorrectType {
