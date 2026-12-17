@@ -47,6 +47,23 @@ impl<T: Send + Sync + 'static> DependencyResolver for MapInject<T> {
 
 pub struct Injectable<F, const PREFER_SYNC_OVER_ASYNC: bool = true>(F);
 
+pub struct FallibleInjectable<F, const PREFER_SYNC_OVER_ASYNC: bool = true>(F);
+
+#[derive(Debug, thiserror::Error)]
+pub enum InjectErrorKind {
+    #[error("Froodi container not found in dptree's dependency map")]
+    ContainerNotFound,
+    #[error(transparent)]
+    Resolve(ResolveErrorKind),
+}
+
+impl<F, const PREFER_SYNC_OVER_ASYNC: bool> Injectable<F, PREFER_SYNC_OVER_ASYNC> {
+    #[inline]
+    pub fn fallible(self) -> FallibleInjectable<F, PREFER_SYNC_OVER_ASYNC> {
+        FallibleInjectable(self.0)
+    }
+}
+
 impl<F> Injectable<F, true> {
     #[inline]
     pub const fn new(this: F) -> Self {
@@ -285,10 +302,114 @@ macro_rules! impl_injectable {
 
 all_the_tuples!(impl_injectable);
 
+#[cfg_attr(not(feature = "async"), allow(clippy::unused_async))]
+async fn resolve_dependency<T: DependencyResolver, const PREFER_SYNC_OVER_ASYNC: bool>(
+    container_sync: Option<&Container>,
+    #[cfg(feature = "async")] container_async: Option<&AsyncContainer>,
+) -> Result<T, InjectErrorKind> {
+    #[cfg(feature = "async")]
+    if let Some(container) = container_async {
+        if !PREFER_SYNC_OVER_ASYNC || container_sync.is_none() {
+            return T::resolve_async(container)
+                .await
+                .map_err(|err| InjectErrorKind::Resolve(err.into()));
+        }
+    }
+
+    let container = container_sync.ok_or(InjectErrorKind::ContainerNotFound)?;
+    T::resolve(container).map_err(|err| InjectErrorKind::Resolve(err.into()))
+}
+
+macro_rules! impl_fallible_injectable {
+    (
+        @inject $map:ident, $prefer_sync:ident, [$($ty:ident),*], $call:expr
+    ) => {
+        Arc::new(move || {
+            Box::pin(async move {
+                let container_sync = $map.try_get::<Container>();
+                #[cfg(feature = "async")]
+                let container_async = $map.try_get::<AsyncContainer>();
+
+                let res = async {
+                    $(
+                        let $ty = resolve_dependency::<$ty, $prefer_sync>(
+                            container_sync.as_deref(),
+                            #[cfg(feature = "async")]
+                            container_async.as_deref(),
+                        ).await?;
+                    )*
+                    Ok($call)
+                }.await;
+
+                #[cfg(feature = "async")]
+                if let Some(container) = container_async {
+                    container.close().await;
+                }
+                if let Some(container) = container_sync {
+                    container.close();
+                }
+                res
+            })
+        })
+    };
+    (
+        [$($ty:ident),*]
+    ) => {
+        #[allow(non_snake_case)]
+        impl<F, Output, Fut, const PREFER_SYNC_OVER_ASYNC: bool, $($ty,)*> InjectableTrait<Result<Output, InjectErrorKind>, ($($ty,)*)>
+            for FallibleInjectable<F, PREFER_SYNC_OVER_ASYNC>
+        where
+            F: Fn($($ty,)*) -> Fut + Sync,
+            Fut: Future<Output = Output> + Send + 'static,
+            Output: Send + 'static,
+            $($ty: DependencyResolver + Send + 'static),*
+        {
+            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, Result<Output, InjectErrorKind>> {
+                let Self(this) = self;
+                impl_fallible_injectable!(@inject map, PREFER_SYNC_OVER_ASYNC, [$($ty),*], this($($ty),*).await)
+            }
+
+            fn input_types() -> BTreeSet<Type> {
+                BTreeSet::from_iter(vec![
+                    $(Type::of::<$ty>()),*
+                ])
+            }
+        }
+
+        #[allow(non_snake_case)]
+        impl<F, Output, const PREFER_SYNC_OVER_ASYNC: bool, $($ty,)*> InjectableTrait<Result<Output, InjectErrorKind>, ($($ty,)*)>
+            for FallibleInjectable<Asyncify<F>, PREFER_SYNC_OVER_ASYNC>
+        where
+            F: Fn($($ty,)*) -> Output + Sync,
+            Output: Send + 'static,
+            $($ty: DependencyResolver + Send + 'static),*
+        {
+            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, Result<Output, InjectErrorKind>> {
+                let Self(Asyncify(this)) = self;
+                impl_fallible_injectable!(@inject map, PREFER_SYNC_OVER_ASYNC, [$($ty),*], this($($ty),*))
+            }
+
+            fn input_types() -> BTreeSet<Type> {
+                BTreeSet::from_iter(vec![
+                    $(Type::of::<$ty>()),*
+                ])
+            }
+        }
+    };
+}
+
+all_the_tuples!(impl_fallible_injectable);
+
 #[cfg(test)]
 mod tests {
-    use super::{Asyncify, Injectable, InjectableTrait, MapInject};
-    use crate::{Inject, InjectTransient};
+    #[cfg(feature = "async")]
+    use super::{setup_async_default, setup_default, AsyncContainer};
+    use super::{Arc, Asyncify, Container, InjectErrorKind, Injectable, InjectableTrait, MapInject, RequestScope, ResolveErrorKind};
+    use crate::{registry, Inject, InjectTransient};
+    use core::{
+        ops::ControlFlow,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
 
     #[test]
     fn test_bounds() {
@@ -300,5 +421,52 @@ mod tests {
         impl_bounds(Injectable::new(Asyncify(
             |_val1: MapInject<()>, _val2: Inject<()>, _val3: InjectTransient<()>| (),
         )));
+    }
+
+    #[tokio::test]
+    async fn fallible_endpoint_reports_missing_container() {
+        let endpoint: dptree::Endpoint<'_, Result<(), InjectErrorKind>> =
+            dptree::endpoint(Injectable::new(async |_: Inject<u32>| panic!("handler should be skipped")).fallible());
+
+        assert!(matches!(
+            endpoint.dispatch(dptree::deps![]).await,
+            ControlFlow::Break(Err(InjectErrorKind::ContainerNotFound))
+        ));
+    }
+
+    #[tokio::test]
+    async fn fallible_endpoint_closes_scope_after_resolution_error() {
+        let finalized = Arc::new(AtomicUsize::new(0));
+        let finalizer_count = finalized.clone();
+        let container = Container::new(registry! {
+            provide(RequestScope, || Ok(42u32), finalizer = move |_: Arc<u32>| {
+                finalizer_count.fetch_add(1, Ordering::SeqCst);
+            }),
+        });
+        let child = container.enter().with_scope(RequestScope).build().unwrap();
+        let endpoint: dptree::Endpoint<'_, Result<(), InjectErrorKind>> =
+            dptree::endpoint(Injectable::new(Asyncify(|_: Inject<u32>, _: Inject<bool>| panic!("handler should be skipped"))).fallible());
+
+        assert!(matches!(
+            endpoint.dispatch(dptree::deps![child.clone()]).await,
+            ControlFlow::Break(Err(InjectErrorKind::Resolve(ResolveErrorKind::NoInstantiator { .. })))
+        ));
+        assert_eq!(finalized.load(Ordering::SeqCst), 1);
+    }
+
+    #[cfg(feature = "async")]
+    #[tokio::test]
+    async fn fallible_endpoint_prefers_async_container_and_falls_back_to_sync() {
+        let sync = Container::new(registry! { provide(RequestScope, || Ok(1u32)), });
+        let asynchronous = AsyncContainer::new(registry! { provide(RequestScope, || async { Ok(2u32) }), });
+        let handler = async |Inject(value): Inject<u32>| *value;
+        let prefer_async: dptree::Endpoint<'_, _> = dptree::filter_map_async(setup_default(sync.clone()))
+            .filter_map_async(setup_async_default(asynchronous))
+            .endpoint(Injectable::new_async_over_sync(handler).fallible());
+        let sync_only: dptree::Endpoint<'_, _> =
+            dptree::filter_map_async(setup_default(sync)).endpoint(Injectable::new_async_over_sync(handler).fallible());
+
+        assert!(matches!(prefer_async.dispatch(dptree::deps![]).await, ControlFlow::Break(Ok(2))));
+        assert!(matches!(sync_only.dispatch(dptree::deps![]).await, ControlFlow::Break(Ok(1))));
     }
 }
