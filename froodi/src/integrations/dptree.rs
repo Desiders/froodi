@@ -1,4 +1,6 @@
 use alloc::{boxed::Box, collections::btree_set::BTreeSet, sync::Arc, vec};
+#[cfg(not(feature = "async"))]
+use core::borrow::Borrow;
 use core::future::Future;
 use dptree::{
     di::{Asyncify, CompiledFn, DependencyMap, Injectable as InjectableTrait},
@@ -43,13 +45,8 @@ impl<T: Send + Sync + 'static> DependencyResolver for MapInject<T> {
     }
 }
 
-/// Runs a handler with dependencies resolved from a Froodi container.
-///
-/// The compiled handler panics if injection fails. Use [`Self::fallible`] to
-/// receive injection errors in the handler output.
 pub struct Injectable<F, const PREFER_SYNC_OVER_ASYNC: bool = true>(F);
 
-/// A handler adapter that returns [`InjectErrorKind`] when injection fails.
 pub struct FallibleInjectable<F, const PREFER_SYNC_OVER_ASYNC: bool = true>(F);
 
 #[derive(Debug, thiserror::Error)]
@@ -61,10 +58,7 @@ pub enum InjectErrorKind {
 }
 
 impl<F, const PREFER_SYNC_OVER_ASYNC: bool> Injectable<F, PREFER_SYNC_OVER_ASYNC> {
-    /// Returns an adapter whose output is `Result<Output, InjectErrorKind>`.
-    ///
-    /// If injection fails, the handler is skipped and the error is returned.
-    #[must_use]
+    #[inline]
     pub fn fallible(self) -> FallibleInjectable<F, PREFER_SYNC_OVER_ASYNC> {
         FallibleInjectable(self.0)
     }
@@ -165,108 +159,246 @@ pub const fn setup_async_default(container: AsyncContainer) -> AsyncSetup<Defaul
     setup_async(container, RequestScope)
 }
 
-#[cfg_attr(not(feature = "async"), allow(clippy::unused_async))]
-async fn resolve<T: DependencyResolver, const PREFER_SYNC_OVER_ASYNC: bool>(
-    sync: Option<&Container>,
-    #[cfg(feature = "async")] asynchronous: Option<&AsyncContainer>,
-) -> Result<T, InjectErrorKind> {
-    #[cfg(feature = "async")]
-    if let Some(container) = asynchronous {
-        if !PREFER_SYNC_OVER_ASYNC || sync.is_none() {
-            return T::resolve_async(container)
-                .await
-                .map_err(|err| InjectErrorKind::Resolve(err.into()));
-        }
-    }
-
-    let container = sync.ok_or(InjectErrorKind::ContainerNotFound)?;
-    T::resolve(container).map_err(|err| InjectErrorKind::Resolve(err.into()))
-}
-
-fn require_output<Output>(result: Result<Output, InjectErrorKind>) -> Output {
-    match result {
-        Ok(output) => output,
-        Err(err) => panic!("Failed to inject dptree handler dependencies: {err}"),
-    }
-}
-
-macro_rules! compile_handler {
-    ($map:ident, $prefer_sync:ident, [$($ty:ident),*], $call:expr, $finish:expr) => {
-        Arc::new(move || Box::pin(async move {
-            let sync = $map.try_get::<Container>();
-            #[cfg(feature = "async")]
-            let asynchronous = $map.try_get::<AsyncContainer>();
-
-            let result = async {
-                $(let $ty = resolve::<$ty, $prefer_sync>(
-                    sync.as_deref(),
-                    #[cfg(feature = "async")]
-                    asynchronous.as_deref(),
-                ).await?;)*
-                Ok($call)
-            }.await;
-
-            #[cfg(feature = "async")]
-            if let Some(container) = asynchronous {
-                container.close().await;
-            }
-            if let Some(container) = sync {
-                container.close();
-            }
-            $finish(result)
-        }))
-    };
-}
-
-macro_rules! impl_injectable_with_output {
-    ([$($ty:ident),*], $wrapper:ident, $output:ty, $finish:path) => {
-        impl<F, Output, Fut, const PREFER_SYNC_OVER_ASYNC: bool, $($ty,)*> InjectableTrait<$output, ($($ty,)*)>
-            for $wrapper<F, PREFER_SYNC_OVER_ASYNC>
+macro_rules! impl_injectable {
+    (
+        [$($ty:ident),*]
+    ) => {
+        #[allow(non_snake_case)]
+        impl<F, Output, Fut, const PREFER_SYNC_OVER_ASYNC: bool, $($ty,)*> InjectableTrait<Output, ($($ty,)*)> for Injectable<F, PREFER_SYNC_OVER_ASYNC>
         where
             F: Fn($($ty,)*) -> Fut + Sync,
             Fut: Future<Output = Output> + Send + 'static,
             Output: Send + 'static,
             $($ty: DependencyResolver + Send + 'static),*
         {
-            #[allow(non_snake_case)]
-            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, $output> {
+            #[cfg(not(feature = "async"))]
+            #[allow(non_snake_case, unused_variables)]
+            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, Output> {
                 let Self(this) = self;
-                compile_handler!(map, PREFER_SYNC_OVER_ASYNC, [$($ty),*], this($($ty),*).await, $finish)
+                Arc::new( move ||  {
+                    let container = Borrow::<Container>::borrow(&map.get()).clone();
+                    $( let $ty = $ty::resolve(&container).map_err(Into::into).unwrap(); )*
+                    Box::pin(async move {
+                        let res = this( $( $ty ),* ).await;
+                        container.close();
+                        res
+                    })
+                })
+            }
+
+            #[cfg(feature = "async")]
+            #[allow(non_snake_case, unused_variables)]
+            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, Output> {
+                let Self(this) = self;
+                Arc::new(move || Box::pin(async move {
+                    let container_sync = map.try_get::<Container>();
+                    let container_async = map.try_get::<AsyncContainer>();
+
+                    $( let $ty =
+                        if PREFER_SYNC_OVER_ASYNC {
+                            match container_sync {
+                                Some(ref container) => $ty::resolve(&container).map_err(Into::into).unwrap(),
+                                None => match container_async {
+                                    Some(ref container) => $ty::resolve_async(&container).await.map_err(Into::into).unwrap(),
+                                    None => panic!("sync and async containers are not found"),
+                                },
+                            }
+                        } else {
+                            match container_async {
+                                Some(ref container) => $ty::resolve_async(&container).await.map_err(Into::into).unwrap(),
+                                None => match container_sync {
+                                    Some(ref container) => $ty::resolve(&container).map_err(Into::into).unwrap(),
+                                    None => panic!("sync and async containers are not found"),
+                                },
+                            }
+                        };
+                    )*
+                    let res = this( $( $ty ),* ).await;
+                    if let Some(container) = container_async {
+                        container.close().await;
+                    }
+                    if let Some(container) = container_sync {
+                        container.close();
+                    }
+                    res
+                }))
             }
 
             fn input_types() -> BTreeSet<Type> {
-                BTreeSet::from_iter(vec![$(Type::of::<$ty>()),*])
+                BTreeSet::from_iter(vec![
+                    $(Type::of::<$ty>()),*
+                ])
             }
         }
 
-        impl<F, Output, const PREFER_SYNC_OVER_ASYNC: bool, $($ty,)*> InjectableTrait<$output, ($($ty,)*)>
-            for $wrapper<Asyncify<F>, PREFER_SYNC_OVER_ASYNC>
+        #[allow(non_snake_case)]
+        impl<F, Output, const PREFER_SYNC_OVER_ASYNC: bool, $($ty,)*> InjectableTrait<Output, ($($ty,)*)> for Injectable<Asyncify<F>, PREFER_SYNC_OVER_ASYNC>
         where
             F: Fn($($ty,)*) -> Output + Sync,
             Output: Send + 'static,
             $($ty: DependencyResolver + Send + 'static),*
         {
-            #[allow(non_snake_case)]
-            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, $output> {
+            #[cfg(not(feature = "async"))]
+            #[allow(non_snake_case, unused_variables)]
+            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, Output> {
                 let Self(Asyncify(this)) = self;
-                compile_handler!(map, PREFER_SYNC_OVER_ASYNC, [$($ty),*], this($($ty),*), $finish)
+                Arc::new( move ||  {
+                    let container = Borrow::<Container>::borrow(&map.get()).clone();
+                    $( let $ty = $ty::resolve(&container).map_err(Into::into).unwrap(); )*
+                    Box::pin(async move {
+                        let res = this( $( $ty ),* );
+                        container.close();
+                        res
+                    })
+                })
+            }
+
+            #[cfg(feature = "async")]
+            #[allow(non_snake_case, unused_variables)]
+            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, Output> {
+                let Self(Asyncify(this)) = self;
+                Arc::new(move || Box::pin(async move {
+                    let container_sync = map.try_get::<Container>();
+                    let container_async = map.try_get::<AsyncContainer>();
+
+                    $( let $ty =
+                        if PREFER_SYNC_OVER_ASYNC {
+                            match container_sync {
+                                Some(ref container) => $ty::resolve(&container).map_err(Into::into).unwrap(),
+                                None => match container_async {
+                                    Some(ref container) => $ty::resolve_async(&container).await.map_err(Into::into).unwrap(),
+                                    None => panic!("sync and async containers are not found"),
+                                },
+                            }
+                        } else {
+                            match container_async {
+                                Some(ref container) => $ty::resolve_async(&container).await.map_err(Into::into).unwrap(),
+                                None => match container_sync {
+                                    Some(ref container) => $ty::resolve(&container).map_err(Into::into).unwrap(),
+                                    None => panic!("sync and async containers are not found"),
+                                },
+                            }
+                        };
+                    )*
+                    let res = this( $( $ty ),* );
+                    if let Some(container) = container_async {
+                        container.close().await;
+                    }
+                    if let Some(container) = container_sync {
+                        container.close();
+                    }
+                    res
+                }))
             }
 
             fn input_types() -> BTreeSet<Type> {
-                BTreeSet::from_iter(vec![$(Type::of::<$ty>()),*])
+                BTreeSet::from_iter(vec![
+                    $(Type::of::<$ty>()),*
+                ])
             }
         }
     };
 }
 
-macro_rules! impl_injectable {
-    ([$($ty:ident),*]) => {
-        impl_injectable_with_output!([$($ty),*], Injectable, Output, require_output);
-        impl_injectable_with_output!([$($ty),*], FallibleInjectable, Result<Output, InjectErrorKind>, core::convert::identity);
+all_the_tuples!(impl_injectable);
+
+#[cfg_attr(not(feature = "async"), allow(clippy::unused_async))]
+async fn resolve_dependency<T: DependencyResolver, const PREFER_SYNC_OVER_ASYNC: bool>(
+    container_sync: Option<&Container>,
+    #[cfg(feature = "async")] container_async: Option<&AsyncContainer>,
+) -> Result<T, InjectErrorKind> {
+    #[cfg(feature = "async")]
+    if let Some(container) = container_async {
+        if !PREFER_SYNC_OVER_ASYNC || container_sync.is_none() {
+            return T::resolve_async(container)
+                .await
+                .map_err(|err| InjectErrorKind::Resolve(err.into()));
+        }
+    }
+
+    let container = container_sync.ok_or(InjectErrorKind::ContainerNotFound)?;
+    T::resolve(container).map_err(|err| InjectErrorKind::Resolve(err.into()))
+}
+
+macro_rules! impl_fallible_injectable {
+    (
+        @inject $map:ident, $prefer_sync:ident, [$($ty:ident),*], $call:expr
+    ) => {
+        Arc::new(move || {
+            Box::pin(async move {
+                let container_sync = $map.try_get::<Container>();
+                #[cfg(feature = "async")]
+                let container_async = $map.try_get::<AsyncContainer>();
+
+                let res = async {
+                    $(
+                        let $ty = resolve_dependency::<$ty, $prefer_sync>(
+                            container_sync.as_deref(),
+                            #[cfg(feature = "async")]
+                            container_async.as_deref(),
+                        ).await?;
+                    )*
+                    Ok($call)
+                }.await;
+
+                #[cfg(feature = "async")]
+                if let Some(container) = container_async {
+                    container.close().await;
+                }
+                if let Some(container) = container_sync {
+                    container.close();
+                }
+                res
+            })
+        })
+    };
+    (
+        [$($ty:ident),*]
+    ) => {
+        #[allow(non_snake_case)]
+        impl<F, Output, Fut, const PREFER_SYNC_OVER_ASYNC: bool, $($ty,)*> InjectableTrait<Result<Output, InjectErrorKind>, ($($ty,)*)>
+            for FallibleInjectable<F, PREFER_SYNC_OVER_ASYNC>
+        where
+            F: Fn($($ty,)*) -> Fut + Sync,
+            Fut: Future<Output = Output> + Send + 'static,
+            Output: Send + 'static,
+            $($ty: DependencyResolver + Send + 'static),*
+        {
+            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, Result<Output, InjectErrorKind>> {
+                let Self(this) = self;
+                impl_fallible_injectable!(@inject map, PREFER_SYNC_OVER_ASYNC, [$($ty),*], this($($ty),*).await)
+            }
+
+            fn input_types() -> BTreeSet<Type> {
+                BTreeSet::from_iter(vec![
+                    $(Type::of::<$ty>()),*
+                ])
+            }
+        }
+
+        #[allow(non_snake_case)]
+        impl<F, Output, const PREFER_SYNC_OVER_ASYNC: bool, $($ty,)*> InjectableTrait<Result<Output, InjectErrorKind>, ($($ty,)*)>
+            for FallibleInjectable<Asyncify<F>, PREFER_SYNC_OVER_ASYNC>
+        where
+            F: Fn($($ty,)*) -> Output + Sync,
+            Output: Send + 'static,
+            $($ty: DependencyResolver + Send + 'static),*
+        {
+            fn inject<'a>(&'a self, map: &'a DependencyMap) -> CompiledFn<'a, Result<Output, InjectErrorKind>> {
+                let Self(Asyncify(this)) = self;
+                impl_fallible_injectable!(@inject map, PREFER_SYNC_OVER_ASYNC, [$($ty),*], this($($ty),*))
+            }
+
+            fn input_types() -> BTreeSet<Type> {
+                BTreeSet::from_iter(vec![
+                    $(Type::of::<$ty>()),*
+                ])
+            }
+        }
     };
 }
 
-all_the_tuples!(impl_injectable);
+all_the_tuples!(impl_fallible_injectable);
 
 #[cfg(test)]
 mod tests {

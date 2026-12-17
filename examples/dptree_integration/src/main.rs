@@ -5,7 +5,7 @@ use froodi::{
     Construct, Container,
     DefaultScope::{App, Request},
     Inject,
-    dptree::{Injectable, MapInject, setup_default},
+    dptree::{InjectErrorKind, Injectable, MapInject, setup_default},
     registry,
 };
 use std::ops::ControlFlow;
@@ -34,10 +34,10 @@ struct Service {
     dao: Box<dyn UserDao>,
 }
 
-fn init_branch(container: Container, name: String) -> Endpoint<'static, ()> {
+fn init_branch(container: Container, name: String) -> Endpoint<'static, Result<(), InjectErrorKind>> {
     dptree::filter_map(move || Some(name.clone()))
         .filter_map_async(setup_default(container))
-        .endpoint(Injectable::new(handler))
+        .endpoint(Injectable::new(handler).fallible())
 }
 
 async fn handler(Inject(_service): Inject<Service>, MapInject(_name): MapInject<String>) {}
@@ -57,9 +57,10 @@ async fn main() {
     let container = Container::new(registry);
 
     let handler = dptree::entry().branch(init_branch(container.clone(), "dptree".to_owned()));
-    let result = handler.dispatch(dptree::deps![]).await;
-
-    assert_eq!(result, ControlFlow::Break(()));
+    let ControlFlow::Break(result) = handler.dispatch(dptree::deps![]).await else {
+        panic!("handler branch was skipped");
+    };
 
     container.close();
+    result.unwrap();
 }
