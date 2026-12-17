@@ -1,7 +1,7 @@
 use alloc::string::ToString as _;
 use core::future::Future;
 use telers::{
-    errors::ExtractionError,
+    errors::{ExtractionError, MiddlewareError},
     middlewares::{OuterMiddleware, OuterMiddlewareResult, OuterNext},
     Extractor, Request, Router,
 };
@@ -49,11 +49,14 @@ where
             .enter()
             .with_scope(self.scope.clone())
             .with_context(context)
-            .build()
-            .unwrap();
-        request.extensions.insert(container.clone());
+            .build();
 
         async move {
+            let container = match container {
+                Ok(container) => container,
+                Err(err) => return Err((MiddlewareError::new(err).into(), request)),
+            };
+            request.extensions.insert(container.clone());
             let result = next(request).await;
             container.close();
             result
@@ -88,11 +91,14 @@ where
             .enter()
             .with_scope(self.scope.clone())
             .with_context(context)
-            .build()
-            .unwrap();
-        request.extensions.insert(container.clone());
+            .build();
 
         async move {
+            let container = match container {
+                Ok(container) => container,
+                Err(err) => return Err((MiddlewareError::new(err).into(), request)),
+            };
+            request.extensions.insert(container.clone());
             let result = next(request).await;
             container.close().await;
             result
@@ -255,7 +261,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{registry, InstantiateErrorKind};
+    use crate::{registry, DefaultScope::Step, InstantiateErrorKind, ScopeWithErrorKind};
     use std::sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -279,6 +285,46 @@ mod tests {
             context: telers::Context::default(),
             extensions: Extensions::default(),
         }
+    }
+
+    #[tokio::test]
+    async fn returns_scope_error_when_request_scope_is_missing() {
+        let container = Container::new_with_start_scope(registry! { provide(Step, || Ok(42u32)), }, Step);
+        let mut middleware = ContainerOuterMiddleware {
+            container,
+            scope: RequestScope,
+        };
+        let request = request();
+        let update = request.update.clone();
+        let result = middleware.call(request, Box::new(|_| panic!("routing should be skipped"))).await;
+
+        assert_scope_error(result, &update);
+    }
+
+    #[cfg(feature = "async")]
+    #[tokio::test]
+    async fn returns_scope_error_when_async_request_scope_is_missing() {
+        let container = AsyncContainer::new_with_start_scope(registry! { provide(Step, || async { Ok(42u32) }), }, Step);
+        let mut middleware = AsyncContainerOuterMiddleware {
+            container,
+            scope: RequestScope,
+        };
+        let request = request();
+        let update = request.update.clone();
+        let result = middleware.call(request, Box::new(|_| panic!("routing should be skipped"))).await;
+
+        assert_scope_error(result, &update);
+    }
+
+    fn assert_scope_error(result: OuterMiddlewareResult<Reqwest>, update: &Arc<Update>) {
+        let Err((EventErrorKind::Middleware(err), request)) = result else {
+            panic!("expected a middleware error");
+        };
+        assert!(matches!(
+            err.downcast_ref::<ScopeWithErrorKind>(),
+            Some(ScopeWithErrorKind::NoChildRegistries)
+        ));
+        assert!(Arc::ptr_eq(update, &request.update));
     }
 
     #[tokio::test]
