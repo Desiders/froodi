@@ -268,9 +268,12 @@ Important feature flags:
 - `http2-axum`
 - `dptree`
 - `telers` (requires Rust 1.88 or newer through telers)
-- `ruststream` (requires Rust 1.95 or newer through ruststream)
+- `ruststream` (0.7 or 0.8, requires Rust 1.95 or newer through ruststream)
 
 Disable default features if you want to turn off `thread_safe`.
+
+On a fresh lock file Cargo takes ruststream 0.8 for froodi even when your service names 0.7. Bring both to one version with
+`cargo update ruststream@0.8.0 --precise 0.7.7`.
 
 ### Registration checks
 
