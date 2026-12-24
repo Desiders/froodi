@@ -62,7 +62,5 @@ fn app() -> RustStream<Stack<ContainerLayer, Identity>> {
             container.close();
             Ok::<_, Infallible>(())
         })
-        .with_broker(MemoryBroker::new(), |b| {
-            b.include(handler);
-        })
+        .with_broker(MemoryBroker::new(), |b| b.include(handler))
 }

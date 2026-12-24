@@ -1,19 +1,27 @@
 error[E0599]: the associated function or constant `instantiator` exists for struct `Bad<u32>`, but its trait bounds were not satisfied
- --> tests/ui/registry/construct_unsupported_generic.rs:9:25
-  |
-4 | struct Bad<T> {
-  | ------------- associated function or constant `instantiator` not found for this struct because it doesn't satisfy `Bad<u32>: froodi::macros_utils::typed::Construct`
+  --> tests/ui/registry/construct_unsupported_generic.rs:12:25
+   |
+ 4 | struct Values<T>(T);
+   | ---------------- doesn't satisfy `_: ConstructField<u32>`
 ...
-9 |     let _ = Bad::<u32>::instantiator();
-  |                         ^^^^^^^^^^^^ associated function or constant cannot be called on `Bad<u32>` due to unsatisfied trait bounds
-  |
-note: trait bound `Vec<u32>: froodi::macros_utils::typed::ConstructField<u32>` was not satisfied
- --> tests/ui/registry/construct_unsupported_generic.rs:3:10
-  |
-3 | #[derive(froodi::Construct)]
-  |          ^^^^^^^^^^^^^^^^^ type parameter would need to implement `Construct`
-  = help: consider manually implementing the trait to avoid undesired bounds
-  = help: items from traits can only be used if the trait is implemented and in scope
-  = note: the following trait defines an item `instantiator`, perhaps you need to implement it:
-          candidate #1: `froodi::macros_utils::typed::Construct`
-  = note: this error originates in the derive macro `froodi::Construct` (in Nightly builds, run with -Z macro-backtrace for more info)
+ 7 | struct Bad<T> {
+   | ------------- associated function or constant `instantiator` not found for this struct because it doesn't satisfy `Bad<u32>: froodi::macros_utils::typed::Construct`
+...
+12 |     let _ = Bad::<u32>::instantiator();
+   |                         ^^^^^^^^^^^^ associated function or constant cannot be called on `Bad<u32>` due to unsatisfied trait bounds
+   |
+note: trait bound `Values<u32>: froodi::macros_utils::typed::ConstructField<u32>` was not satisfied
+  --> tests/ui/registry/construct_unsupported_generic.rs:6:10
+   |
+ 6 | #[derive(froodi::Construct)]
+   |          ^^^^^^^^^^^^^^^^^ type parameter would need to implement `Construct`
+note: the trait `froodi::macros_utils::typed::ConstructField` must be implemented
+  --> src/provide.rs
+   |
+   | pub trait ConstructField<Dep>: sealed::Sealed {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: consider manually implementing the trait to avoid undesired bounds
+   = help: items from traits can only be used if the trait is implemented and in scope
+   = note: the following trait defines an item `instantiator`, perhaps you need to implement it:
+           candidate #1: `froodi::macros_utils::typed::Construct`
+   = note: this error originates in the derive macro `froodi::Construct` (in Nightly builds, run with -Z macro-backtrace for more info)

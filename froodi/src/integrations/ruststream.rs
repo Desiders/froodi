@@ -24,9 +24,7 @@
 //! });
 //! let app = RustStream::new(AppInfo::new("greetings", "0.1.0"))
 //!     .layer(ContainerLayer::new(container))
-//!     .with_broker(MemoryBroker::new(), |b| {
-//!         b.include(greet);
-//!     });
+//!     .with_broker(MemoryBroker::new(), |b| b.include(greet));
 //! ```
 //!
 //! The child is closed by the layer's own future: a delivery cancelled mid-flight (the shutdown timeout) or a
@@ -448,9 +446,7 @@ mod tests {
         let counters = Counters::default();
         let app = RustStream::new(AppInfo::new("svc", "0.1.0"))
             .layer(ContainerLayer::new(build_container(&counters)))
-            .with_broker(MemoryBroker::new(), |b| {
-                b.include(greet);
-            });
+            .with_broker(MemoryBroker::new(), |b| b.include(greet));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "greetings").await;
@@ -470,9 +466,7 @@ mod tests {
         let counters = Counters::default();
         let app = RustStream::new(AppInfo::new("svc", "0.1.0"))
             .layer(ContainerLayer::new(build_container(&counters)))
-            .with_broker(MemoryBroker::new(), |b| {
-                b.include(pair);
-            });
+            .with_broker(MemoryBroker::new(), |b| b.include(pair));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "pairs").await;
@@ -490,9 +484,7 @@ mod tests {
         let counters = Counters::default();
         let app = RustStream::new(AppInfo::new("svc", "0.1.0"))
             .layer(ContainerLayer::new(build_container(&counters)))
-            .with_broker(MemoryBroker::new(), |b| {
-                b.include(transients);
-            });
+            .with_broker(MemoryBroker::new(), |b| b.include(transients));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "transients").await;
@@ -510,9 +502,7 @@ mod tests {
         let counters = Counters::default();
         let app = RustStream::new(AppInfo::new("svc", "0.1.0"))
             .layer(ContainerLayer::with_scope(build_container(&counters), Session))
-            .with_broker(MemoryBroker::new(), |b| {
-                b.include(session);
-            });
+            .with_broker(MemoryBroker::new(), |b| b.include(session));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "sessions").await;
@@ -529,9 +519,7 @@ mod tests {
         let counters = Counters::default();
         let app = RustStream::new(AppInfo::new("svc", "0.1.0"))
             .layer(ContainerLayer::new(build_container(&counters)))
-            .with_broker(MemoryBroker::new(), |b| {
-                b.include_router(Router::new().include(greet));
-            });
+            .with_broker(MemoryBroker::new(), |b| b.include_router(Router::new().include(greet)));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "greetings").await;
@@ -549,9 +537,7 @@ mod tests {
     async fn missing_layer_drops_the_delivery() {
         let counters = Counters::default();
         let _container = build_container(&counters);
-        let app = RustStream::new(AppInfo::new("svc", "0.1.0")).with_broker(MemoryBroker::new(), |b| {
-            b.include(greet);
-        });
+        let app = RustStream::new(AppInfo::new("svc", "0.1.0")).with_broker(MemoryBroker::new(), |b| b.include(greet));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "greetings").await;
@@ -569,9 +555,7 @@ mod tests {
         let counters = Counters::default();
         let app = RustStream::new(AppInfo::new("svc", "0.1.0"))
             .layer(ContainerLayer::new(build_container(&counters)))
-            .with_broker(MemoryBroker::new(), |b| {
-                b.include(orphan);
-            });
+            .with_broker(MemoryBroker::new(), |b| b.include(orphan));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "orphans").await;
@@ -588,10 +572,7 @@ mod tests {
         let counters = Counters::default();
         let app = RustStream::new(AppInfo::new("svc", "0.1.0"))
             .layer(AsyncContainerLayer::new(build_async_container(&counters)))
-            .with_broker(MemoryBroker::new(), |b| {
-                b.include(greet);
-                b.include(pair);
-            });
+            .with_broker(MemoryBroker::new(), |b| b.include(greet).include(pair));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "greetings").await;
@@ -619,9 +600,7 @@ mod tests {
         let counters = Counters::default();
         let app = RustStream::new(AppInfo::new("svc", "0.1.0"))
             .layer(AsyncContainerLayer::new(build_async_container(&counters)))
-            .with_broker(MemoryBroker::new(), |b| {
-                b.include(transients);
-            });
+            .with_broker(MemoryBroker::new(), |b| b.include(transients));
         let tb = TestApp::start(app).await.expect("start");
 
         publish(&tb, "transients").await;
