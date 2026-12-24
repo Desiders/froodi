@@ -268,7 +268,7 @@ Important feature flags:
 - `http2-axum`
 - `dptree`
 - `telers` (requires Rust 1.88 or newer through telers)
-- `ruststream`
+- `ruststream` (requires Rust 1.95 or newer through ruststream)
 
 Disable default features if you want to turn off `thread_safe`.
 
