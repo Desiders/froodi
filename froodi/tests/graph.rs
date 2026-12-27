@@ -65,6 +65,12 @@ fn renders_direct_edges_once_in_scope_and_name_order() {
     let dot = restored.render_dot();
     assert!(dot.contains("subgraph cluster_2 {\n    label=\"request\";"));
     assert!(dot.ends_with("  n1_1 -> n1_2;\n  n2_0 -> n0_0;\n  n2_0 -> n1_1;\n}\n"));
+    #[cfg(feature = "graph-html")]
+    {
+        let html = restored.render_html();
+        assert!(html.contains("RequestId</code><small>external"));
+        assert!(html.contains("Handler</code><small>request · sync"));
+    }
 }
 
 #[test]
@@ -94,13 +100,17 @@ fn diagrams_can_explain_an_invalid_registry_without_changing_validation() {
     let registry = registry! { provide(App, |_: Inject<Handler>| Ok(Handler)) }.into_registry();
     assert!(registry.validate().is_err());
     assert!(registry.graph().render_mermaid().contains("n0_0 --> n0_0"));
-    let html = registry.graph().render_html();
-    assert!(html.contains("1 factory · 1 dependency"));
-    assert_eq!(html.matches("id=\"n0_0\"").count(), 1);
-    assert_eq!(html.matches("href=\"#n0_0\"").count(), 1);
+    #[cfg(feature = "graph-html")]
+    {
+        let html = registry.graph().render_html();
+        assert!(html.contains("1 factory · 1 dependency"));
+        assert_eq!(html.matches("id=\"n0_0\"").count(), 1);
+        assert_eq!(html.matches("href=\"#n0_0\"").count(), 1);
+    }
     assert!(registry.validate().is_err());
 }
 
+#[cfg(feature = "graph-html")]
 #[test]
 fn html_uses_local_links_when_three_factories_share_three_inputs() {
     let deps = serde_json::json!([{"scope":0,"node":0},{"scope":0,"node":1},{"scope":0,"node":2}]);
@@ -129,6 +139,7 @@ fn html_uses_local_links_when_three_factories_share_three_inputs() {
     }
 }
 
+#[cfg(feature = "graph-html")]
 #[test]
 fn html_continues_long_chains_in_order_and_keeps_disconnected_nodes() {
     let mut nodes = vec![serde_json::json!({"name":"Leaf","kind":"sync","dependencies":[]})];
@@ -245,12 +256,16 @@ fn labels_are_quoted_as_data_in_all_formats() {
     assert!(!mermaid.contains("</pre>"));
     assert!(graph.render_d2().contains(r#"Vec<&str> # \${x}"#));
     assert!(graph.render_dot().contains(r#"quoted \"scope\" \\"#));
-    let html = graph.render_html();
-    assert!(html.contains("quoted &quot;scope&quot;"));
-    assert!(html.contains("Vec&lt;&amp;str&gt; # ${x} &lt;/pre&gt;"));
-    assert!(!html.contains("</pre>"));
+    #[cfg(feature = "graph-html")]
+    {
+        let html = graph.render_html();
+        assert!(html.contains("quoted &quot;scope&quot;"));
+        assert!(html.contains("Vec&lt;&amp;str&gt; # ${x} &lt;/pre&gt;"));
+        assert!(!html.contains("</pre>"));
+    }
 }
 
+#[cfg(feature = "graph-html")]
 #[test]
 fn html_cannot_treat_type_or_scope_names_as_markup() {
     let json = serde_json::json!([{
@@ -300,6 +315,7 @@ mod cli {
             (&["graph"][..], graph.render_mermaid()),
             (&["graph", "--format", "d2", "-"], graph.render_d2()),
             (&["graph", "-f", "dot"], graph.render_dot()),
+            #[cfg(feature = "graph-html")]
             (&["graph", "--format=html", "-o", "-"], graph.render_html()),
         ] {
             let output = run(args, &json);
@@ -314,21 +330,19 @@ mod cli {
         let dir = std::env::temp_dir().join(format!("froodi-graph-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let input = dir.join("factories.json");
-        let output = dir.join("factories.html");
+        let output = dir.join("factories.mmd");
         fs::write(&input, registrations().graph().to_json().unwrap()).unwrap();
-        let args = ["graph", input.to_str().unwrap(), "-f", "html", "--output", output.to_str().unwrap()];
+        let args = ["graph", input.to_str().unwrap(), "--output", output.to_str().unwrap()];
         let result = run(&args, "");
         assert!(result.status.success(), "{result:?}");
         assert!(result.stdout.is_empty());
-        let html = fs::read_to_string(&output).unwrap();
-        assert_eq!(html, registrations().graph().render_html());
-        assert!(html.contains("RequestId</code><small>external"));
-        assert!(html.contains("Handler</code><small>request · sync"));
+        let diagram = fs::read_to_string(&output).unwrap();
+        assert_eq!(diagram, registrations().graph().render_mermaid());
 
         fs::write(&input, "broken").unwrap();
         let result = run(&args, "");
         assert!(!result.status.success());
-        assert_eq!(fs::read_to_string(&output).unwrap(), html);
+        assert_eq!(fs::read_to_string(&output).unwrap(), diagram);
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -353,6 +367,8 @@ mod cli {
     fn distinguishes_invalid_arguments_from_invalid_snapshots() {
         for (args, expected) in [
             (&["graph", "-f", "unknown"][..], "unknown"),
+            #[cfg(not(feature = "graph-html"))]
+            (&["graph", "-f", "html"], "html"),
             (&["graph", "--output"], "--output"),
             (&["graph", "--bogus"], "--bogus"),
             (&["graph", "one.json", "extra.json"], "extra.json"),
@@ -370,8 +386,9 @@ mod cli {
         assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid graph JSON"));
     }
 
+    #[cfg(feature = "graph-html")]
     #[test]
-    fn renders_an_empty_snapshot() {
+    fn renders_an_empty_html_snapshot() {
         let empty = run(&["graph", "--format", "html"], "[]");
         assert!(empty.status.success());
         let html = String::from_utf8(empty.stdout).unwrap();

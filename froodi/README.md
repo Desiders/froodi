@@ -266,6 +266,7 @@ Important feature flags:
 - `thread_safe` (enabled by default)
 - `async`
 - `graph`
+- `graph-html`
 - `axum`
 - `http2-axum`
 - `dptree`
@@ -306,15 +307,15 @@ can hold sync, async, or mixed registrations.
 
 ## Factory diagrams
 
-Enable the `graph` feature. Use `container.graph().render_html()` for an offline
-diagram or save `container.graph().to_json()?` as `factories.json` for the CLI.
+Enable `graph` and save `container.graph().to_json()?` as `factories.json`.
+`graph-html` includes `graph` and adds `container.graph().render_html()` and `-f html`.
 Arrows point from each factory to its inputs.
 
 Try the [graph example][examples/graph] from the workspace root. The PNG command
 requires [D2](https://d2lang.com/).
 
 ```sh
-cargo install --path froodi --features graph
+cargo install --path froodi --features graph-html
 cargo run -q -p graph > factories.json
 froodi graph factories.json -f html -o factories.html
 froodi graph factories.json -f d2 | d2 - factories.png

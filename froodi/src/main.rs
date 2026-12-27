@@ -22,13 +22,12 @@ enum Command {
     /// Draw a graph with arrows from each factory to its inputs.
     #[command(after_help = "Examples
   froodi graph < factories.json > factories.mmd
-  froodi graph factories.json -f d2 | d2 - factories.png
-  froodi graph factories.json --format html --output factories.html")]
+  froodi graph factories.json -f d2 | d2 - factories.png")]
     Graph {
         /// JSON snapshot from DependencyGraph::to_json(). Omit or use '-' for stdin.
         input: Option<PathBuf>,
 
-        /// Diagram format. HTML produces a standalone page.
+        /// Diagram format.
         #[arg(short, long, value_enum, default_value_t = Format::Mermaid)]
         format: Format,
 
@@ -43,6 +42,7 @@ enum Format {
     Mermaid,
     D2,
     Dot,
+    #[cfg(feature = "graph-html")]
     Html,
 }
 
@@ -76,6 +76,7 @@ fn run() -> Result<(), String> {
         Format::Mermaid => graph.render_mermaid(),
         Format::D2 => graph.render_d2(),
         Format::Dot => graph.render_dot(),
+        #[cfg(feature = "graph-html")]
         Format::Html => graph.render_html(),
     };
     if let Some(path) = output.filter(|path| path.as_os_str() != "-") {

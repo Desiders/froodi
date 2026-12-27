@@ -1,3 +1,4 @@
+#[cfg(feature = "graph-html")]
 mod html;
 mod render;
 
@@ -18,8 +19,8 @@ use serde::{de::Error as _, Deserialize, Serialize};
 /// supplied at runtime appear in an external group. Lookups performed inside
 /// custom resolvers are opaque to the registry.
 ///
-/// With the `graph` feature, pipe the result of [`Self::to_json`] into
-/// `froodi graph`, or use [`Self::render_html`] to create a standalone HTML diagram.
+/// Pipe [`Self::to_json`] output into `froodi graph`. Enable `graph-html`
+/// for `render_html()` and the CLI's `html` format.
 ///
 /// ```
 /// use froodi::{registry, DefaultScope::App, Inject};

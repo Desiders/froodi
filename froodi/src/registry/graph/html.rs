@@ -4,7 +4,10 @@ use alloc::{
     string::String,
     vec::Vec,
 };
-use maud::{html, Markup, PreEscaped, DOCTYPE};
+use maud::{html, Html, DOCTYPE};
+
+const STYLE: Html = Html::from_already_escaped_const(include_str!("html/style.css"));
+const SCRIPT: Html = Html::from_already_escaped_const(include_str!("html/search.js"));
 
 // The last column can contain a leaf or a link to the next tree. This also
 // bounds recursion for long chains in snapshots read from stdin.
@@ -48,7 +51,7 @@ impl DependencyGraph {
                     meta charset="utf-8";
                     meta name="viewport" content="width=device-width, initial-scale=1";
                     title { "Froodi factory dependencies" }
-                    style { (PreEscaped(include_str!("html/style.css"))) }
+                    style { (STYLE) }
                 }
                 body {
                     header {
@@ -71,7 +74,7 @@ impl DependencyGraph {
                         p { "This registry has no factories to display." }
                     } @else {
                         main { (diagram.trees()) }
-                        script { (PreEscaped(include_str!("html/search.js"))) }
+                        script { (SCRIPT) }
                     }
                 }
             }
@@ -81,7 +84,7 @@ impl DependencyGraph {
 }
 
 impl Diagram<'_> {
-    fn trees(&mut self) -> Markup {
+    fn trees(&mut self) -> Html {
         let mut isolated = Vec::new();
         let mut others = Vec::new();
         for (scope, group) in self.graph.scopes.iter().enumerate() {
@@ -119,7 +122,7 @@ impl Diagram<'_> {
         }
     }
 
-    fn branch(&mut self, id: Id, depth: usize) -> Markup {
+    fn branch(&mut self, id: Id, depth: usize) -> Html {
         let Id { scope, node } = id;
         let group = &self.graph.scopes[scope];
         let provider = &group.nodes[node];
