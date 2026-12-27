@@ -58,6 +58,17 @@ fn test_entries_count() {
     assert_eq!(__ASYNC_ENTRY_GETTERS.len(), 1);
 }
 
+#[cfg(feature = "graph")]
+#[test]
+fn graph_includes_auto_registered_factories() {
+    let registry = registry! {}.into_registry().provide_auto_registries_with_sync();
+    let diagram = registry.graph().render_mermaid();
+    assert!(diagram.contains("n0_0[\"C\"]"));
+    assert!(diagram.contains("n1_0[\"B\"]"));
+    assert!(diagram.contains("n2_0[\"A (async)\"]"));
+    assert!(diagram.ends_with("  n2_0 --> n0_0\n  n2_0 --> n1_0\n"));
+}
+
 #[tokio::test]
 async fn test_entries() {
     let container = Container::new_with_start_scope(registry! {}.into_registry().provide_auto_registries_with_sync(), Request);

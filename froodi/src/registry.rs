@@ -3,6 +3,8 @@ mod tuples;
 
 pub(crate) mod boundary;
 pub(crate) mod frontend;
+#[cfg(feature = "graph")]
+mod graph;
 pub(crate) mod linking;
 mod macros;
 pub(crate) mod registration;
@@ -14,6 +16,8 @@ mod tests;
 
 pub use boundary::declare;
 pub(crate) use frontend::{finish, IntoRegistry, RegistrationId};
+#[cfg(feature = "graph")]
+pub use graph::DependencyGraph;
 
 use alloc::{
     collections::{btree_map::Entry as BTreeMapEntry, BTreeMap, BTreeSet},
@@ -171,6 +175,17 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
+    // Visit each provider once, including a sync fallback hidden by an async provider.
+    fn providers(&self) -> impl Iterator<Item = (bool, &[Dependency], ScopeData)> {
+        [false, true].into_iter().filter_map(|is_async| {
+            if is_async && !self.selected.is_async() {
+                return None;
+            }
+            let (dependencies, scope) = self.metadata(is_async)?;
+            Some((is_async, dependencies, scope))
+        })
+    }
+
     fn metadata(&self, is_async: bool) -> Option<(&[Dependency], ScopeData)> {
         if is_async {
             self.selected.metadata()
@@ -500,17 +515,12 @@ impl Registry {
         let mut visited = BTreeMap::new();
         let mut stack = Vec::new();
         for (key, entry) in &self.entries {
-            for is_async in [false, true] {
-                if let Some((dependencies, _)) = entry.metadata(is_async) {
-                    if self.dfs_visit(key, is_async, dependencies, &mut visited, &mut stack) {
-                        let mut graph = stack.into_iter().map(|frame| frame.key).collect::<Vec<_>>();
-                        return Err(ValidationErrorKind::CyclicDependency {
-                            graph: (graph.remove(0), graph.into_boxed_slice()),
-                        });
-                    }
-                }
-                if !entry.selected.is_async() {
-                    break;
+            for (is_async, dependencies, _) in entry.providers() {
+                if self.dfs_visit(key, is_async, dependencies, &mut visited, &mut stack) {
+                    let mut graph = stack.into_iter().map(|frame| frame.key).collect::<Vec<_>>();
+                    return Err(ValidationErrorKind::CyclicDependency {
+                        graph: (graph.remove(0), graph.into_boxed_slice()),
+                    });
                 }
             }
         }
@@ -519,30 +529,25 @@ impl Registry {
 
     pub(crate) fn detect_unreachable_scopes(&self) -> Result<(), ValidationErrorKind> {
         for (key, entry) in &self.entries {
-            for is_async in [false, true] {
-                if let Some((dependencies, scope)) = entry.metadata(is_async) {
-                    for dependency in dependencies {
-                        let target = self.entries.get(&dependency.type_info);
-                        let target_metadata = target.and_then(|entry| entry.metadata(is_async));
-                        if let Some((_, dependency_scope)) = target_metadata {
-                            if !scope.can_access(&dependency_scope) {
-                                return Err(ValidationErrorKind::UnreachableDependency {
-                                    dependent: key.clone(),
-                                    dependent_scope: scope,
-                                    dependency: dependency.type_info.clone(),
-                                    dependency_scope,
-                                });
-                            }
-                        } else if target.is_some() {
-                            return Err(ValidationErrorKind::AsyncDependency {
+            for (is_async, dependencies, scope) in entry.providers() {
+                for dependency in dependencies {
+                    let target = self.entries.get(&dependency.type_info);
+                    let target_metadata = target.and_then(|entry| entry.metadata(is_async));
+                    if let Some((_, dependency_scope)) = target_metadata {
+                        if !scope.can_access(&dependency_scope) {
+                            return Err(ValidationErrorKind::UnreachableDependency {
                                 dependent: key.clone(),
+                                dependent_scope: scope,
                                 dependency: dependency.type_info.clone(),
+                                dependency_scope,
                             });
                         }
+                    } else if target.is_some() {
+                        return Err(ValidationErrorKind::AsyncDependency {
+                            dependent: key.clone(),
+                            dependency: dependency.type_info.clone(),
+                        });
                     }
-                }
-                if !entry.selected.is_async() {
-                    break;
                 }
             }
         }

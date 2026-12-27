@@ -31,6 +31,7 @@ It focuses on a small set of DI problems:
 - **Sync and async support**. The crate supports both sync and async factories and containers.
 - **Reusable registrations**. Syntax fragments and typed registry values compose registrations; erased `Registry` values mark a runtime boundary.
 - **Registration checks**. Typed registration links known dependencies at compile time. Closed graphs can also reject cycles and incompatible static scopes when built.
+- **[Factory diagrams](#factory-diagrams)**. See each factory's dependencies and scope.
 - **Struct construction**. `#[derive(froodi::Construct)]` wires struct fields as dependencies; `provide::<T>(scope)` registers the type.
 - **Auto-registration**. `froodi-auto` can collect providers declared with macros.
 - **Framework integrations**. Optional features support `axum`, `dptree`, `telers`, and `ruststream`.
@@ -264,6 +265,8 @@ Important feature flags:
 
 - `thread_safe` (enabled by default)
 - `async`
+- `graph`
+- `graph-html`
 - `axum`
 - `http2-axum`
 - `dptree`
@@ -302,9 +305,28 @@ the typed provider graph, so further composition keeps runtime validation for
 relationships that cannot be proven from the final typed syntax. `Registry`
 can hold sync, async, or mixed registrations.
 
+## Factory diagrams
+
+Enable `graph` and save `container.graph().to_json()?` as `factories.json`.
+`graph-html` includes `graph` and adds `container.graph().render_html()` and `-f html`.
+Arrows point from each factory to its inputs.
+
+Try the [graph example][examples/graph] from the workspace root. The PNG command
+requires [D2](https://d2lang.com/).
+
+```sh
+cargo install --path froodi --features graph-html
+cargo run -q -p graph > factories.json
+froodi graph factories.json -f html -o factories.html
+froodi graph factories.json -f d2 | d2 - factories.png
+```
+
+Mermaid is the default format. Use `-f dot` for Graphviz.
+
 ## Examples
 
 - [Registration][examples/registration]. Basic synchronous container setup
+- [Graph][examples/graph]. Export factory dependencies for `froodi graph`
 - [Fragments][examples/fragments]. Compose API client, data access, and service registrations across modules
 - [Async registration][examples/async_registration]. Sync and async factories in one registry
 - [Finalization][examples/finalization]. Scoped cleanup with synchronous finalizers
@@ -330,6 +352,7 @@ Contributions are welcome.
 
 [examples]: https://github.com/Desiders/froodi/tree/master/examples
 [examples/registration]: https://github.com/Desiders/froodi/tree/master/examples/registration
+[examples/graph]: https://github.com/Desiders/froodi/tree/master/examples/graph
 [examples/fragments]: https://github.com/Desiders/froodi/tree/master/examples/fragments
 [examples/async_registration]: https://github.com/Desiders/froodi/tree/master/examples/async_registration
 [examples/finalization]: https://github.com/Desiders/froodi/tree/master/examples/finalization

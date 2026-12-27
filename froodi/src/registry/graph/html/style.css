@@ -1,0 +1,148 @@
+:root {
+    color-scheme: light dark;
+    --paper: #fff;
+    --ink: #17212b;
+    --muted: #526170;
+    --rule: #dce1e5;
+    --wire: #78838d;
+    --mark: #fff0b5;
+    --focus: #a45000;
+    --port: 1.55rem;
+    --gap: 2.75rem;
+    --cell: min(16rem, (100vw - 3 * var(--gap) - 6rem) / 4);
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --paper: #15191e;
+        --ink: #edf2f7;
+        --muted: #b4c0ce;
+        --rule: #38404b;
+        --wire: #95a0ad;
+        --mark: #593f12;
+        --focus: #f0b857;
+    }
+}
+* { box-sizing: border-box }
+body {
+    margin: 0 auto;
+    max-width: 77rem;
+    padding: 0 2.5rem 2rem;
+    background: var(--paper);
+    color: var(--ink);
+    font: 0.875rem/1.45 system-ui, sans-serif;
+}
+header, #tools:not([hidden]) { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap }
+header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    justify-content: space-between;
+    padding: 1.25rem 0;
+    background: var(--paper);
+    border-bottom: 1px solid var(--rule);
+}
+header + p { padding-top: 1rem }
+#tools { font-size: .82rem }
+#tools label { white-space: nowrap; color: var(--muted) }
+input[type=checkbox] { margin: 0 .25rem 0 0; vertical-align: middle; accent-color: var(--ink) }
+h1, h2, p { margin: 0 }
+h1 { font-size: 1.25rem; letter-spacing: -.025em; font-weight: 620 }
+h2 { font-size: .9rem; font-weight: 600 }
+p, output { color: var(--muted); font-size: .82rem }
+output:empty { display: none }
+input[type=search] {
+    width: 16rem;
+    max-width: 100%;
+    padding: .45rem .6rem;
+    background: var(--paper);
+    border: 1px solid var(--rule);
+    font: inherit;
+    color: inherit;
+}
+
+ul { padding: 0; margin: 0; list-style: none }
+.trees > li, section { padding: 1.25rem 0; border-bottom: 1px solid var(--rule) }
+section ul { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: .75rem }
+.trees li:not([hidden]) { display: flex; position: relative; align-items: flex-start }
+.trees ul { padding-left: var(--gap) }
+.trees ul li:not(:last-child) { padding-bottom: .75rem }
+
+/* All wires stay inside the gutter to the left of the input. A sibling's
+   subtree occupies its own rows, so no unrelated edges can intersect. */
+.trees ul li::before, .trees ul li::after, .trees ul .node::before {
+    content: "";
+    position: absolute;
+    top: var(--port);
+    pointer-events: none;
+}
+.trees ul li:not(:last-child)::before {
+    left: calc(var(--gap) / -2);
+    border-left: 1px solid var(--wire);
+    height: 100%;
+}
+.trees ul li::after {
+    left: calc(var(--gap) / -2);
+    width: calc(var(--gap) / 2 - 3px);
+    border-top: 1px solid var(--wire);
+}
+.trees ul li:first-child::after {
+    left: calc(-1 * var(--gap));
+    width: calc(var(--gap) - 3px);
+}
+.trees ul .node::before {
+    right: calc(100% + 3px);
+    margin-top: -3px;
+    border: solid transparent;
+    border-width: 3.5px 0 3.5px 6px;
+    border-left-color: var(--wire);
+}
+.node {
+    display: block;
+    position: relative;
+    flex: none;
+    width: var(--cell);
+    padding: .45rem .7rem;
+    border-left: 3px solid var(--scope);
+    background: color-mix(in srgb, var(--scope) 6%, var(--paper));
+    color: var(--ink);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+    scroll-margin: 8rem;
+}
+.s0 { --scope: #188073 }
+.s1 { --scope: #8460bd }
+.s2 { --scope: #3376b8 }
+.s3 { --scope: #b76a26 }
+code { font: 550 .84rem/1.4 ui-monospace, "SFMono-Regular", Consolas, monospace }
+small { display: block; color: var(--muted); font-size: .76rem; margin-top: .15rem }
+a.node { padding-right: 1.6rem }
+a.node::after { content: "↗"; position: absolute; top: .45rem; right: .45rem; color: var(--muted) }
+a.node:hover code { text-decoration: underline; text-underline-offset: .15rem }
+.node:target, .node.match { background: var(--mark) }
+:focus-visible, .node:target { outline: 2px solid var(--focus); outline-offset: 2px }
+
+@media (max-width: 66rem) {
+    :root { --gap: 1.8rem; --cell: 100% }
+    body { padding: 0 1.25rem 1.25rem }
+    header, #tools:not([hidden]) { gap: .55rem 1rem }
+    header { position: static; padding: 1rem 0 }
+    #tools { max-width: 100% }
+    input[type=search] { flex: 1; min-width: 8rem }
+    .trees li:not([hidden]) { display: block }
+    .trees ul { padding-top: .6rem }
+    .trees ul li:not(:last-child) { padding-bottom: .6rem }
+    .trees ul li:first-child::after { left: calc(var(--gap) / -2); width: calc(var(--gap) / 2 - 3px) }
+    .trees ul li:first-child::before {
+        left: calc(var(--gap) / -2);
+        top: -.6rem;
+        border-left: 1px solid var(--wire);
+        height: calc(100% + var(--port) + .6rem);
+    }
+    .trees ul li:only-child::before { height: calc(var(--port) + .6rem) }
+    section ul { display: grid }
+}
+@media print {
+    #tools:not([hidden]) { display: none }
+    header { position: static }
+    .node { break-inside: avoid }
+}
