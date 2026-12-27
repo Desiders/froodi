@@ -306,21 +306,39 @@ can hold sync, async, or mixed registrations.
 
 ## Factory diagrams
 
-Try the [graph example][examples/graph] from the workspace root. The first
-command exports its registrations. The second draws them in an HTML file.
+Try the [graph example][examples/graph] from the workspace root. Export the
+registrations once, then choose a format for the diagram.
 
 ```sh
 cargo run --quiet -p graph > factories.json
+```
+
+For a **static image**, write the diagram as plain [D2](https://d2lang.com/)
+source. The D2 CLI lays out the scopes and arrows and renders the image.
+Use `factories.svg` instead of `factories.png` for vector output.
+
+```sh
+cargo run --quiet -p froodi --features graph -- graph factories.json -f d2 -o factories.d2
+d2 factories.d2 factories.png
+```
+
+D2 draws each factory once. If arrows cross, try
+`d2 --layout elk factories.d2 factories.png` to route them at right angles.
+Dense graphs can still have crossings.
+
+For a **searchable HTML diagram**, run the following command and open
+`factories.html` in a browser. The page works offline.
+
+```sh
 cargo run --quiet -p froodi --features graph -- graph factories.json -f html -o factories.html
 ```
 
-Open `factories.html` in a browser. The page works offline. Each factory's
-inputs form a tree so that arrows never cross. When several factories need
-the same input, its name appears on each branch. Follow **↗** to its
-definition. Long chains and cycles use the same links. Filter by type to
-find the branches that use it, then press Enter to jump to the first
-matching definition. **Full type names** reveals abbreviated module paths
-and generic arguments.
+In HTML, each factory's inputs form a tree so that arrows never cross.
+When several factories need the same input, its name appears on each branch.
+Follow **↗** to its definition. Long chains and cycles use the same links.
+Filter by type to find the branches that use it, then press Enter to jump
+to the first matching definition. Select **Full type names** to see the
+module paths and generic arguments in the snapshot.
 
 Use `-f mermaid` (the default), `-f d2`, or `-f dot` for diagram source.
 Omit the input path to read JSON from stdin and omit `-o` to write the
@@ -376,8 +394,14 @@ The other formats are available as `graph.render_mermaid()`,
 `graph.render_d2()`, and `graph.render_dot()`.
 
 Install the binary from this checkout with `cargo install --path froodi --features graph`.
-Then pipe the JSON from your application's export command into `froodi graph`
-or run `froodi graph factories.json -o factories.mmd`.
+Then pipe a diagram directly to D2 or Graphviz, or save Mermaid source for a
+Markdown code block.
+
+```sh
+froodi graph factories.json -f d2 | d2 - factories.png
+froodi graph factories.json -f dot | dot -Tsvg -o factories.svg
+froodi graph factories.json -o factories.mmd
+```
 
 If a factory requests the same provider twice, the diagram shows one arrow.
 Inputs declared with `declare::<T>()` that have no registered factory are

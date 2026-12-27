@@ -26,7 +26,7 @@ lock-parking-lot = ["thread_safe", "std", "dep:parking_lot"]
 lock-spin = ["thread_safe", "dep:spin"]
 
 async = ["tokio", "tokio/sync", "std"]
-graph = ["dep:serde", "dep:serde_json"]
+graph = ["dep:clap", "dep:serde", "dep:serde_json"]
 
 axum = ["dep:axum", "axum/ws", "dep:tower-layer", "dep:tower-service", "thread_safe", "std"]
 http2-axum = ["dep:h2", "axum", "axum/http2"]
@@ -56,6 +56,10 @@ tower-layer = { version = "0.3", optional = true }
 tower-service = { version = "0.3", optional = true }
 tracing = { version = "0.1", default-features = false }
 
+# Bare-metal targets can render graphs without the CLI's std-only parser.
+[target.'cfg(not(target_os = "none"))'.dependencies]
+clap = { version = "4.4", features = ["derive"], optional = true }
+
 [build-dependencies]
 version_check = "0.9"
 
@@ -74,7 +78,6 @@ trybuild = "1"
 
 [[bin]]
 name = "froodi"
-path = "src/bin/froodi.rs"
 required-features = ["graph", "std"]
 
 [[bench]]

@@ -297,6 +297,7 @@ mod cli {
             (&["graph"][..], graph.render_mermaid()),
             (&["graph", "--format", "d2", "-"], graph.render_d2()),
             (&["graph", "-f", "dot"], graph.render_dot()),
+            (&["graph", "--format=html", "-o", "-"], graph.render_html()),
         ] {
             let output = run(args, &json);
             assert!(output.status.success(), "{output:?}");
@@ -329,24 +330,47 @@ mod cli {
     }
 
     #[test]
-    fn reports_help_and_failures_on_the_right_stream() {
-        let help = run(&["graph", "--help"], "");
-        assert!(help.status.success());
-        assert!(String::from_utf8_lossy(&help.stdout).contains("froodi graph"));
-        let empty = run(&["graph", "--format", "html"], "[]");
-        assert!(empty.status.success());
-        assert!(String::from_utf8_lossy(&empty.stdout).contains("no factories to display"));
+    fn prints_help_and_version_without_reading_a_snapshot() {
         for (args, expected) in [
-            (&["graph"][..], "invalid graph JSON"),
-            (&["graph", "-f", "unknown"], "unknown format"),
-            (&["graph", "--output"], "requires a file"),
-            (&["graph", "--bogus"], "unknown option"),
-            (&["other"], "unknown command"),
+            (&[][..], "graph"),
+            (&["--help"], "graph"),
+            (&["graph", "--help"], "froodi graph"),
+            (&["help", "graph"], "--format"),
+            (&["--version"], env!("CARGO_PKG_VERSION")),
+            (&["graph", "-V"], env!("CARGO_PKG_VERSION")),
         ] {
             let result = run(args, "");
-            assert!(!result.status.success());
+            assert!(result.status.success(), "{result:?}");
+            assert!(result.stderr.is_empty());
+            assert!(String::from_utf8_lossy(&result.stdout).contains(expected), "{result:?}");
+        }
+    }
+
+    #[test]
+    fn distinguishes_invalid_arguments_from_invalid_snapshots() {
+        for (args, expected) in [
+            (&["graph", "-f", "unknown"][..], "unknown"),
+            (&["graph", "--output"], "--output"),
+            (&["graph", "--bogus"], "--bogus"),
+            (&["graph", "one.json", "extra.json"], "extra.json"),
+            (&["other"], "other"),
+        ] {
+            let result = run(args, "");
+            assert_eq!(result.status.code(), Some(2), "{result:?}");
             assert!(result.stdout.is_empty());
             assert!(String::from_utf8_lossy(&result.stderr).contains(expected), "{result:?}");
         }
+
+        let invalid = run(&["graph"], "");
+        assert_eq!(invalid.status.code(), Some(1));
+        assert!(invalid.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid graph JSON"));
+    }
+
+    #[test]
+    fn renders_an_empty_snapshot() {
+        let empty = run(&["graph", "--format", "html"], "[]");
+        assert!(empty.status.success());
+        assert!(String::from_utf8_lossy(&empty.stdout).contains("no factories to display"));
     }
 }
