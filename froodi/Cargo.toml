@@ -26,6 +26,7 @@ lock-parking-lot = ["thread_safe", "std", "dep:parking_lot"]
 lock-spin = ["thread_safe", "dep:spin"]
 
 async = ["tokio", "tokio/sync", "std"]
+graph = ["dep:serde", "dep:serde_json"]
 
 axum = ["dep:axum", "axum/ws", "dep:tower-layer", "dep:tower-service", "thread_safe", "std"]
 http2-axum = ["dep:h2", "axum", "axum/http2"]
@@ -46,6 +47,8 @@ parking_lot = { version = "0.12", default-features = false, optional = true }
 spin = { version = "0.12", features = ["mutex", "rwlock", "spin_mutex"], default-features = false, optional = true }
 # With its default features: 0.8 has its runtime among them, and 0.7 has no such feature to name.
 ruststream = { version = ">= 0.7, <= 0.8", optional = true }
+serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
+serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
 telers = { version = ">= 1.0.0-beta.10, < 1.0.0", default-features = false, optional = true }
 thiserror = { version = "2.0", default-features = false }
 tokio = { version = "1", default-features = false, optional = true }
@@ -68,6 +71,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 toml = "1"
 tracing-test = { version = "0.2", default-features = false }
 trybuild = "1"
+
+[[bin]]
+name = "froodi"
+path = "src/bin/froodi.rs"
+required-features = ["graph", "std"]
 
 [[bench]]
 name = "sync_container_init"

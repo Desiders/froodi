@@ -74,6 +74,13 @@ impl<Providers> TypedContainer<Providers> {
         self.inner
     }
 
+    /// Captures the full dependency graph without resolving any values. See [`Container::graph`].
+    #[cfg(feature = "graph")]
+    #[must_use]
+    pub fn graph(&self) -> crate::DependencyGraph {
+        self.inner.graph()
+    }
+
     #[must_use]
     pub fn enter(self) -> TypedChildContainerBuilder<Providers, ChildContainerBuilder> {
         TypedChildContainerBuilder::new(self.inner.enter())

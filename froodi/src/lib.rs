@@ -45,6 +45,8 @@ pub use inject::{Inject, InjectCustom, InjectTransient};
 pub use instantiator::{instance, Instantiator};
 #[cfg(feature = "async")]
 pub use registry::AsyncInstantiatorData;
+#[cfg(feature = "graph")]
+pub use registry::DependencyGraph;
 pub use registry::{declare, InstantiatorData, Registry};
 pub use scope::StaticScope;
 pub use scope::{DefaultScope, Scope, ScopeData, Scopes};
