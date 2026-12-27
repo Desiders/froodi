@@ -31,7 +31,7 @@ It focuses on a small set of DI problems:
 - **Sync and async support**. The crate supports both sync and async factories and containers.
 - **Reusable registrations**. Syntax fragments and typed registry values compose registrations; erased `Registry` values mark a runtime boundary.
 - **Registration checks**. Typed registration links known dependencies at compile time. Closed graphs can also reject cycles and incompatible static scopes when built.
-- **Factory diagrams**. Draw the dependencies between factories and see which scope owns each provider.
+- **[Factory diagrams](#factory-diagrams)**. See each factory's dependencies and scope.
 - **Struct construction**. `#[derive(froodi::Construct)]` wires struct fields as dependencies; `provide::<T>(scope)` registers the type.
 - **Auto-registration**. `froodi-auto` can collect providers declared with macros.
 - **Framework integrations**. Optional features support `axum`, `dptree`, `telers`, and `ruststream`.
@@ -265,7 +265,7 @@ Important feature flags:
 
 - `thread_safe` (enabled by default)
 - `async`
-- `graph` (dependency diagrams and the `froodi` command with `std`)
+- `graph`
 - `axum`
 - `http2-axum`
 - `dptree`
@@ -306,114 +306,26 @@ can hold sync, async, or mixed registrations.
 
 ## Factory diagrams
 
-Try the [graph example][examples/graph] from the workspace root. Export the
-registrations once, then choose a format for the diagram.
+Enable the `graph` feature. Use `container.graph().render_html()` for an offline
+diagram or save `container.graph().to_json()?` as `factories.json` for the CLI.
+Arrows point from each factory to its inputs.
+
+Try the [graph example][examples/graph] from the workspace root. The PNG command
+requires [D2](https://d2lang.com/).
 
 ```sh
-cargo run --quiet -p graph > factories.json
-```
-
-For a **static image**, write the diagram as plain [D2](https://d2lang.com/)
-source. The D2 CLI lays out the scopes and arrows and renders the image.
-Use `factories.svg` instead of `factories.png` for vector output.
-
-```sh
-cargo run --quiet -p froodi --features graph -- graph factories.json -f d2 -o factories.d2
-d2 factories.d2 factories.png
-```
-
-D2 draws each factory once. If arrows cross, try
-`d2 --layout elk factories.d2 factories.png` to route them at right angles.
-Dense graphs can still have crossings.
-
-For a **searchable HTML diagram**, run the following command and open
-`factories.html` in a browser. The page works offline.
-
-```sh
-cargo run --quiet -p froodi --features graph -- graph factories.json -f html -o factories.html
-```
-
-In HTML, each factory's inputs form a tree so that arrows never cross.
-When several factories need the same input, its name appears on each branch.
-Follow **↗** to its definition. Long chains and cycles use the same links.
-Filter by type to find the branches that use it, then press Enter to jump
-to the first matching definition. Select **Full type names** to see the
-module paths and generic arguments in the snapshot.
-
-Use `-f mermaid` (the default), `-f d2`, or `-f dot` for diagram source.
-Omit the input path to read JSON from stdin and omit `-o` to write the
-diagram to stdout.
-
-Each arrow goes **from a factory's output to an input it needs**. Here,
-`Service` uses both `Client` and `Database`, which share `Settings`. The
-application supplies `RequestId` when it enters the request scope.
-
-```mermaid
-flowchart LR
-  subgraph s0["external"]
-    n0_0["RequestId"]
-  end
-  subgraph s1["app"]
-    n1_0["Client"]
-    n1_1["Database (async)"]
-    n1_2["Settings"]
-  end
-  subgraph s2["request"]
-    n2_0["Service (async)"]
-  end
-  n1_0 --> n1_2
-  n1_1 --> n1_2
-  n2_0 --> n0_0
-  n2_0 --> n1_0
-  n2_0 --> n1_1
-```
-
-To draw **your own factories**, enable the `graph` feature on your Froodi
-dependency. Have a small binary or example build your application's
-registry and print the snapshot to stdout.
-
-```rust
-use froodi::{DefaultScope::App, Inject, registry};
-
-fn main() {
-    let registry = registry! {
-        provide(App, || Ok(42u32)),
-        provide(App, |number: Inject<u32>| Ok(number.0.to_string())),
-    };
-    let graph = registry.into_registry().graph();
-    println!("{}", graph.to_json().unwrap());
-}
-```
-
-You can also call `container.graph()` on an existing sync, async, or typed
-container. This borrows the container and preserves its typed checks.
-The snapshot covers all scopes and contains no instance values. Capturing it
-doesn't run factories or finalizers. To write the same HTML directly in Rust,
-use `std::fs::write("factories.html", container.graph().render_html())?`.
-The other formats are available as `graph.render_mermaid()`,
-`graph.render_d2()`, and `graph.render_dot()`.
-
-Install the binary from this checkout with `cargo install --path froodi --features graph`.
-Then pipe a diagram directly to D2 or Graphviz, or save Mermaid source for a
-Markdown code block.
-
-```sh
+cargo install --path froodi --features graph
+cargo run -q -p graph > factories.json
+froodi graph factories.json -f html -o factories.html
 froodi graph factories.json -f d2 | d2 - factories.png
-froodi graph factories.json -f dot | dot -Tsvg -o factories.svg
-froodi graph factories.json -o factories.mmd
 ```
 
-If a factory requests the same provider twice, the diagram shows one arrow.
-Inputs declared with `declare::<T>()` that have no registered factory are
-marked `external`. HTML shows the scope and execution kind below each type.
-Mermaid, D2, and DOT group types by scope and add `(async)` to async factories.
-The graph shows the dependencies known to validation, so it cannot trace
-lookups inside an `InjectCustom` resolver.
+Mermaid is the default format. Use `-f dot` for Graphviz.
 
 ## Examples
 
 - [Registration][examples/registration]. Basic synchronous container setup
-- [Graph][examples/graph]. Export sync and async factory dependencies for `froodi graph`
+- [Graph][examples/graph]. Export factory dependencies for `froodi graph`
 - [Fragments][examples/fragments]. Compose API client, data access, and service registrations across modules
 - [Async registration][examples/async_registration]. Sync and async factories in one registry
 - [Finalization][examples/finalization]. Scoped cleanup with synchronous finalizers
