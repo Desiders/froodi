@@ -95,6 +95,7 @@ fn diagrams_can_explain_an_invalid_registry_without_changing_validation() {
     assert!(registry.validate().is_err());
     assert!(registry.graph().render_mermaid().contains("n0_0 --> n0_0"));
     let html = registry.graph().render_html();
+    assert!(html.contains("1 factory · 1 dependency"));
     assert_eq!(html.matches("id=\"n0_0\"").count(), 1);
     assert_eq!(html.matches("href=\"#n0_0\"").count(), 1);
     assert!(registry.validate().is_err());
@@ -114,6 +115,7 @@ fn html_uses_local_links_when_three_factories_share_three_inputs() {
     let graph = DependencyGraph::from_json(&json.to_string()).unwrap();
     let html = graph.render_html();
     assert!(html.contains("6 factories · 9 dependencies"));
+    assert_eq!(html.matches("app · sync · 3 uses").count(), 3);
     assert!(!html.contains("<script src="));
     assert!(!html.contains("https://"));
     for node in 0..6 {
@@ -244,6 +246,7 @@ fn labels_are_quoted_as_data_in_all_formats() {
     assert!(graph.render_d2().contains(r#"Vec<&str> # \${x}"#));
     assert!(graph.render_dot().contains(r#"quoted \"scope\" \\"#));
     let html = graph.render_html();
+    assert!(html.contains("quoted &quot;scope&quot;"));
     assert!(html.contains("Vec&lt;&amp;str&gt; # ${x} &lt;/pre&gt;"));
     assert!(!html.contains("</pre>"));
 }
@@ -371,6 +374,10 @@ mod cli {
     fn renders_an_empty_snapshot() {
         let empty = run(&["graph", "--format", "html"], "[]");
         assert!(empty.status.success());
-        assert!(String::from_utf8_lossy(&empty.stdout).contains("no factories to display"));
+        let html = String::from_utf8(empty.stdout).unwrap();
+        assert!(html.contains("0 factories · 0 dependencies"));
+        assert!(html.contains("no factories to display"));
+        assert!(!html.contains("id=\"tools\""));
+        assert!(!html.contains("<script"));
     }
 }
