@@ -1,3 +1,4 @@
+mod html;
 mod render;
 
 use super::{Entry, Registry};
@@ -18,7 +19,7 @@ use serde::{de::Error as _, Deserialize, Serialize};
 /// custom resolvers are opaque to the registry.
 ///
 /// With the `graph` feature, pipe the result of [`Self::to_json`] into
-/// `froodi graph`, or render the diagram directly with [`Self::render_mermaid`].
+/// `froodi graph`, or use [`Self::render_html`] to create a standalone HTML diagram.
 ///
 /// ```
 /// use froodi::{registry, DefaultScope::App, Inject};

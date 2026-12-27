@@ -314,10 +314,17 @@ cargo run --quiet -p graph > factories.json
 cargo run --quiet -p froodi --features graph -- graph factories.json -f html -o factories.html
 ```
 
-Open `factories.html` in a browser. The page loads Mermaid from jsDelivr.
-For local rendering, use `-f mermaid` (the default), `-f d2`, or `-f dot`
-for Graphviz. Omit the input path to read JSON from stdin and omit `-o`
-to write the diagram to stdout.
+Open `factories.html` in a browser. The page works offline. Each factory's
+inputs form a tree so that arrows never cross. When several factories need
+the same input, its name appears on each branch. Follow **↗** to its
+definition. Long chains and cycles use the same links. Filter by type to
+find the branches that use it, then press Enter to jump to the first
+matching definition. **Full type names** reveals abbreviated module paths
+and generic arguments.
+
+Use `-f mermaid` (the default), `-f d2`, or `-f dot` for diagram source.
+Omit the input path to read JSON from stdin and omit `-o` to write the
+diagram to stdout.
 
 Each arrow goes **from a factory's output to an input it needs**. Here,
 `Service` uses both `Client` and `Database`, which share `Settings`. The
@@ -363,18 +370,21 @@ fn main() {
 You can also call `container.graph()` on an existing sync, async, or typed
 container. This borrows the container and preserves its typed checks.
 The snapshot covers all scopes and contains no instance values. Capturing it
-doesn't run factories or finalizers. To generate diagram text directly in
-Rust, use `graph.render_mermaid()`, `graph.render_d2()`, or `graph.render_dot()`.
+doesn't run factories or finalizers. To write the same HTML directly in Rust,
+use `std::fs::write("factories.html", container.graph().render_html())?`.
+The other formats are available as `graph.render_mermaid()`,
+`graph.render_d2()`, and `graph.render_dot()`.
 
 Install the binary from this checkout with `cargo install --path froodi --features graph`.
 Then pipe the JSON from your application's export command into `froodi graph`
 or run `froodi graph factories.json -o factories.mmd`.
 
-Repeated requests for the same provider share one arrow. Async factories
-have an `(async)` suffix. Inputs declared with `declare::<T>()` that have no
-registered factory appear in the `external` group. The graph shows the
-dependencies known to validation, so it cannot trace lookups inside an
-`InjectCustom` resolver.
+If a factory requests the same provider twice, the diagram shows one arrow.
+Inputs declared with `declare::<T>()` that have no registered factory are
+marked `external`. HTML shows the scope and execution kind below each type.
+Mermaid, D2, and DOT group types by scope and add `(async)` to async factories.
+The graph shows the dependencies known to validation, so it cannot trace
+lookups inside an `InjectCustom` resolver.
 
 ## Examples
 

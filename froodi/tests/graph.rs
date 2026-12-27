@@ -94,7 +94,56 @@ fn diagrams_can_explain_an_invalid_registry_without_changing_validation() {
     let registry = registry! { provide(App, |_: Inject<Handler>| Ok(Handler)) }.into_registry();
     assert!(registry.validate().is_err());
     assert!(registry.graph().render_mermaid().contains("n0_0 --> n0_0"));
+    let html = registry.graph().render_html();
+    assert_eq!(html.matches("id=\"n0_0\"").count(), 1);
+    assert_eq!(html.matches("href=\"#n0_0\"").count(), 1);
     assert!(registry.validate().is_err());
+}
+
+#[test]
+fn html_uses_local_links_when_three_factories_share_three_inputs() {
+    let deps = serde_json::json!([{"scope":0,"node":0},{"scope":0,"node":1},{"scope":0,"node":2}]);
+    let json = serde_json::json!([{"name":"app","nodes":[
+        {"name":"Db","kind":"sync","dependencies":[]},
+        {"name":"Cache","kind":"sync","dependencies":[]},
+        {"name":"Clock","kind":"sync","dependencies":[]},
+        {"name":"A","kind":"async","dependencies":deps},
+        {"name":"B","kind":"async","dependencies":deps},
+        {"name":"C","kind":"async","dependencies":deps}
+    ]}]);
+    let graph = DependencyGraph::from_json(&json.to_string()).unwrap();
+    let html = graph.render_html();
+    assert!(html.contains("6 factories · 9 dependencies"));
+    assert!(!html.contains("<script src="));
+    assert!(!html.contains("https://"));
+    for node in 0..6 {
+        assert_eq!(html.matches(&format!("id=\"n0_{node}\"")).count(), 1);
+    }
+    for input in 0..3 {
+        assert_eq!(html.matches(&format!("href=\"#n0_{input}\"")).count(), 2);
+    }
+    for name in ["Db", "Cache", "Clock"] {
+        assert_eq!(html.matches(&format!("<code>{name}</code>")).count(), 3);
+    }
+}
+
+#[test]
+fn html_continues_long_chains_in_order_and_keeps_disconnected_nodes() {
+    let mut nodes = vec![serde_json::json!({"name":"Leaf","kind":"sync","dependencies":[]})];
+    for i in 1..8 {
+        nodes.push(serde_json::json!({
+            "name":format!("Node{i}"), "kind":"async", "dependencies":[{"scope":0,"node":i-1}]
+        }));
+    }
+    nodes.push(serde_json::json!({"name":"Other","kind":"sync","dependencies":[]}));
+    let graph = serde_json::json!([{"name":"app","nodes":nodes}]);
+    let html = DependencyGraph::from_json(&graph.to_string()).unwrap().render_html();
+    assert_eq!(html.matches("href=\"#n").count(), 2);
+    assert!(html.contains("href=\"#n0_4\""));
+    assert!(html.contains("href=\"#n0_1\""));
+    assert!(html.find("id=\"n0_4\"").unwrap() < html.find("id=\"n0_1\"").unwrap());
+    assert_eq!(html.matches("<code>Leaf</code>").count(), 1);
+    assert_eq!(html.matches("<code>Other</code>").count(), 1);
 }
 
 #[test]
@@ -194,6 +243,22 @@ fn labels_are_quoted_as_data_in_all_formats() {
     assert!(!mermaid.contains("</pre>"));
     assert!(graph.render_d2().contains(r#"Vec<&str> # \${x}"#));
     assert!(graph.render_dot().contains(r#"quoted \"scope\" \\"#));
+    let html = graph.render_html();
+    assert!(html.contains("Vec&lt;&amp;str&gt; # ${x} &lt;/pre&gt;"));
+    assert!(!html.contains("</pre>"));
+}
+
+#[test]
+fn html_cannot_treat_type_or_scope_names_as_markup() {
+    let json = serde_json::json!([{
+        "name": "</small><img src=x>",
+        "nodes": [{"name": "</code><script>alert(1)</script>", "kind": "sync", "dependencies": []}]
+    }]);
+    let html = DependencyGraph::from_json(&json.to_string()).unwrap().render_html();
+    assert!(html.contains("&lt;/small&gt;&lt;img src=x&gt;"));
+    assert!(html.contains("&lt;/code&gt;&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(!html.contains("<img"));
+    assert!(!html.contains("<script>alert"));
 }
 
 #[test]
@@ -252,8 +317,9 @@ mod cli {
         assert!(result.status.success(), "{result:?}");
         assert!(result.stdout.is_empty());
         let html = fs::read_to_string(&output).unwrap();
-        assert!(html.contains("<pre class=\"mermaid\">flowchart LR"));
-        assert!(html.contains("n2_0 --> n1_1"));
+        assert_eq!(html, registrations().graph().render_html());
+        assert!(html.contains("RequestId</code><small>external"));
+        assert!(html.contains("Handler</code><small>request · sync"));
 
         fs::write(&input, "broken").unwrap();
         let result = run(&args, "");
