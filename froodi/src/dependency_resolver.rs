@@ -28,6 +28,7 @@ pub trait DependencyResolver: Sized {
 
     #[cfg(feature = "async")]
     #[doc(hidden)]
+    #[must_use]
     fn resolve_async_linked(
         container: &AsyncContainer,
         _: &mut Iter<'_, RegistrationId>,
