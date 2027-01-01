@@ -585,15 +585,21 @@ fn missing_context_boundary_is_a_resolution_error() {
 #[cfg(feature = "async")]
 #[tokio::test]
 async fn transient_async_dependencies_run_in_their_owning_scope() {
-    struct RequestOnly;
-    struct OwnerCheck(bool);
-    struct Consumer(bool);
+    struct Label(&'static str);
+    struct Service(&'static str);
+    struct Consumer(&'static str);
+
     let app = AsyncContainer::new(registry! {
-        provide(App, async |owner: Inject<SyncContainer>| Ok(OwnerCheck(owner.0.get::<RequestOnly>().is_err()))),
-        provide(Request, async |check: InjectTransient<OwnerCheck>| Ok(Consumer(check.0.0))),
-        extend(registry! { provide(Request, || Ok(RequestOnly)) }),
+        provide(App, || Ok(Label("app"))),
+        provide(App, async |Inject(label): Inject<Label>| Ok(Service(label.0))),
+        provide(Request, async |InjectTransient(service): InjectTransient<Service>| Ok(Consumer(service.0))),
     });
-    assert!(app.enter_build().unwrap().get::<Consumer>().await.unwrap().0);
+    let mut context = Context::new();
+    context.insert(Label("request"));
+    let request = app.enter().with_context(context).build().unwrap();
+
+    assert_eq!(request.get::<Label>().await.unwrap().0, "request");
+    assert_eq!(request.get::<Consumer>().await.unwrap().0, "app");
 }
 
 fn output(

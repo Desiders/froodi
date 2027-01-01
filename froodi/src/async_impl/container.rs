@@ -15,7 +15,6 @@ use tracing::{debug, error, trace};
 use super::instantiator::{InstantiatorFuture, ResolveFuture};
 #[cfg(feature = "thread_safe")]
 use crate::lock::PerTypeSyncLocks;
-use crate::registry::{finish, IntoRegistry};
 use crate::{
     any::TypeInfo,
     cache::{Cache, Resolved},
@@ -23,7 +22,7 @@ use crate::{
     context::Context,
     errors::{InstantiatorErrorKind, ResolveErrorKind, ScopeErrorKind, ScopeWithErrorKind},
     lock::{LocalLock, PerTypeAsyncLocks},
-    registry::{AsyncInstantiatorData as InstantiatorData, Registry, Selection},
+    registry::{finish, AsyncInstantiatorData as InstantiatorData, IntoRegistry, Registry, Selection},
     scope::{Scope, ScopeData, ScopeDataWithChildScopesData},
     utils::thread_safety::{RcAnyThreadSafety, RcThreadSafety, SendSafety, SyncSafety},
 };
@@ -336,18 +335,17 @@ impl Container {
     }
 
     fn ancestor(&self, priority: u8) -> Self {
-        let mut inner = self
-            .inner
-            .parent
-            .as_ref()
-            .expect("parent should exist for lower-priority dependency");
+        // A parent factory must use its own context for both kinds of dependency.
+        let mut inner = &self.inner;
+        let mut sync = &self.sync;
         while inner.scope_data.priority != priority {
             inner = inner.parent.as_ref().expect("parent with target priority should exist");
+            sync = sync.inner.parent.as_ref().expect("sync and async scope chains should match");
         }
 
         Self {
             inner: inner.clone(),
-            sync: self.sync.clone(),
+            sync: sync.clone(),
             per_type_locks: self.per_type_locks.clone(),
         }
     }

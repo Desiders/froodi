@@ -42,6 +42,38 @@ fn sibling_requests_keep_context_and_skipped_parent_cleanup_independent() {
 
 #[cfg(feature = "async")]
 #[tokio::test(flavor = "current_thread")]
+async fn async_parent_factories_do_not_retain_request_context_through_sync_dependencies() {
+    use froodi::async_impl::Container as AsyncContainer;
+
+    struct Client {
+        label: RcThreadSafety<Label>,
+    }
+    let app = AsyncContainer::new(registry! {
+        provide(App, || Ok(Label("app"))),
+        provide(App, async |Inject(label): Inject<Label>| Ok(Client { label })),
+    });
+    let label = RcThreadSafety::new(Label("request"));
+    let weak = RcThreadSafety::downgrade(&label);
+    let mut context = Context::new();
+    context.insert_rc(label);
+    let request = app.clone().enter().with_context(context).build().unwrap();
+    assert_eq!(request.get::<Label>().await.unwrap().0, "request");
+    let transient = request.get_transient::<Client>().await.unwrap();
+    assert_eq!(transient.label.0, "app");
+    let shared = request.get::<Client>().await.unwrap();
+    assert_eq!(shared.label.0, "app");
+    request.close().await;
+    drop(request);
+    assert!(weak.upgrade().is_none());
+
+    let sibling = app.clone().enter_build().unwrap();
+    assert!(RcThreadSafety::ptr_eq(&shared, &sibling.get::<Client>().await.unwrap()));
+    sibling.close().await;
+    app.close().await;
+}
+
+#[cfg(feature = "async")]
+#[tokio::test(flavor = "current_thread")]
 async fn async_sibling_requests_preserve_context_and_skipped_parent_cleanup() {
     use core::{
         future::{poll_fn, Future},
