@@ -17,6 +17,36 @@ use crate::{
     Container, ResolveErrorKind, TypeInfo,
 };
 
+/// A synchronous factory for a dependency.
+///
+/// Pass a function or closure directly to `provide`. Froodi implements
+/// this trait for factories that take parameters such as [`Inject`](crate::Inject)
+/// and [`InjectTransient`](crate::InjectTransient) and return
+/// [`InstantiatorResult<T>`](crate::InstantiatorResult).
+///
+/// ```
+/// use froodi::{instance, registry, Container, DefaultScope::App, Inject, InjectTransient, InstantiatorResult};
+///
+/// struct RequestId(usize);
+/// struct Message(String);
+///
+/// fn make_message(
+///     Inject(prefix): Inject<String>,
+///     InjectTransient(id): InjectTransient<RequestId>,
+/// ) -> InstantiatorResult<Message> {
+///     Ok(Message(format!("{prefix} {}", id.0)))
+/// }
+///
+/// let container = Container::new(registry! {
+///     scope(App) [
+///         provide(instance("Request".to_owned())),
+///         provide(|| Ok(RequestId(7))),
+///         provide(make_message),
+///     ],
+/// });
+/// assert_eq!(container.get::<Message>().unwrap().0, "Request 7");
+/// container.close();
+/// ```
 pub trait Instantiator<Deps>: Clone + 'static
 where
     Deps: DependencyResolver,
@@ -109,8 +139,10 @@ macro_rules! impl_instantiator {
 
 all_the_tuples!(impl_instantiator);
 
-/// Wrapper to create an instantiator that just returns passed value.
-/// It can be used when the value was created outside the container.
+/// Creates a factory that clones an existing value each time it runs.
+///
+/// Register it with `provide(App, instance(config))`. By default, the first
+/// shared resolution caches the result in the owning scope.
 #[inline]
 #[must_use]
 pub const fn instance<T: Clone + 'static>(val: T) -> impl Instantiator<(), Provides = T, Error = InstantiateErrorKind> {

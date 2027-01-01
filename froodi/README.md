@@ -29,63 +29,64 @@ It focuses on a small set of DI problems:
 - **Thread safety**. Thread safety is enabled by default. You can disable it to use `Rc`-based internals instead of `Arc` and remove `Send` / `Sync` requirements.
 - **Finalizers**. Registrations can run cleanup when a scope closes after `get` resolves a value.
 - **Sync and async support**. The crate supports both sync and async factories and containers.
-- **Reusable registrations**. Syntax fragments and typed registry values compose registrations; erased `Registry` values mark a runtime boundary.
+- **Reusable registrations**. Combine registries with `extend` or reuse a group of registrations with a fragment.
 - **Registration checks**. Typed registration links known dependencies at compile time. Closed graphs can also reject cycles and incompatible static scopes when built.
 - **[Factory diagrams](#factory-diagrams)**. See each factory's dependencies and scope.
-- **Struct construction**. `#[derive(froodi::Construct)]` wires struct fields as dependencies; `provide::<T>(scope)` registers the type.
+- **Factories**. Register functions and closures directly, or derive `Construct` to build a struct from its fields.
 - **Auto-registration**. `froodi-auto` can collect providers declared with macros.
 - **Framework integrations**. Optional features support `axum`, `dptree`, `telers`, and `ruststream`.
 
 ## Quickstart
 
-Add Froodi to your application:
+Add Froodi to your application.
 
 ```toml
 [dependencies]
 froodi = "1.0.0-beta.20"
 ```
 
-This example registers an API client, a connection, a data access implementation,
-and a service:
+### Register functions and closures
+
+Use `registry!` to tell Froodi which factory builds each dependency. Pass a
+function like `make_dao` or write a closure inline. Neither needs an attribute.
+`InstantiatorResult<T>` is shorthand for `Result<T, InstantiateErrorKind>`.
 
 ```rust
 use froodi::{
-    Construct, Container,
+    Container,
     DefaultScope::{App, Request},
+    Inject, InjectTransient, InstantiatorResult,
     registry,
 };
 use std::sync::Arc;
 
-#[derive(Construct)]
 struct APIClient;
-
-#[derive(Construct)]
 struct Conn;
 
 trait UserDao: Send + Sync {}
 
-#[derive(Construct)]
 struct MemoryUserDao {
     conn: Arc<Conn>,
 }
 
 impl UserDao for MemoryUserDao {}
 
-#[derive(Construct)]
 struct Service {
-    #[di(inject)]
     client: Arc<APIClient>,
-    #[di(inject_transient)]
     dao: Box<dyn UserDao>,
+}
+
+fn make_dao(Inject(conn): Inject<Conn>) -> InstantiatorResult<Box<dyn UserDao>> {
+    Ok(Box::new(MemoryUserDao { conn }))
 }
 
 fn main() {
     let registry = registry! {
-        provide::<APIClient>(App),
+        provide(App, || Ok(APIClient)),
         scope(Request) [
-            provide::<Conn>(),
-            provide::<MemoryUserDao>(boxed = dyn UserDao),
-            provide::<Service>(),
+            provide(|| Ok(Conn)),
+            provide(make_dao),
+            provide(|Inject(client), InjectTransient(dao)| Ok(Service { client, dao })),
         ]
     };
     let container = Container::new_with_start_scope(registry, Request);
@@ -96,21 +97,47 @@ fn main() {
 }
 ```
 
-`provide::<T>(scope)` registers a type implementing `Construct`; the derive
-supplies that implementation in this example. Inside a scope block, use `provide::<T>()`.
-`#[di(inject)]` uses a scoped, shared dependency; `#[di(inject_transient)]`
-creates a fresh value. The example starts directly in `Request` to stay small.
-In an application, you can start in `App` with `Container::new(registry)` and
-enter a request scope when handling a request.
+Each call to `get_transient::<Service>()` builds a new service. `Inject(client)`
+shares the application's API client. `InjectTransient(dao)` calls `make_dao`
+each time, and `Inject(conn)` shares the connection within the request.
 
-See the runnable [registration example][examples/registration]. The
-[fragments example][examples/fragments] splits the same registrations across
-modules; the [async example][examples/async_registration] mixes sync and async
-factories in one `registry!`.
+This example starts in `Request`. To handle multiple requests, start in `App`
+with `Container::new(registry)` and call `app.clone().enter_build()` for each request.
 
-With the `async` feature, add `#[di(async)]` below `#[derive(Construct)]` to
-resolve a struct's fields asynchronously. The registration forms stay the same;
-its dependencies can use sync or async factories.
+### Optional field injection with `Construct`
+
+If a factory just fills in fields, you can derive `Construct` on the struct.
+For example, replace the `Service` definition above with this one.
+
+```rust
+#[derive(froodi::Construct)]
+struct Service {
+    client: Arc<APIClient>,
+    #[di(inject_transient)]
+    dao: Box<dyn UserDao>,
+}
+```
+
+Inside `scope(Request)`, replace the service closure with `provide::<Service>()`.
+Keep `make_dao` and the other factories as they are. Fields use `Inject` by
+default, so `#[di(inject)]` is optional on `client`.
+
+The [registration example][examples/registration] shows how to derive
+`Construct` for all four types.
+
+### Async factories
+
+With the `async` feature, `provide` also accepts an `async fn` or a closure
+returning a future. If `make_dao` is async, the service factory must be async too.
+
+```rust
+provide(async |Inject(client), InjectTransient(dao)| Ok(Service { client, dao }))
+```
+
+For the derived version, add `#[di(async)]` below the derive on `Service`.
+Resolve either version with `async_impl::Container` and await `get` or
+`get_transient`. The [async example][examples/async_registration] mixes
+sync and async providers in the same registry.
 
 ## Concepts
 
@@ -174,47 +201,47 @@ For example, a request container created from an app container also closes the s
 
 ### Registry
 
-The registry defines how dependencies are constructed.
+| What you have | At the top level | Inside `scope(Request) [ ... ]` |
+|---|---|---|
+| A function or closure | `provide(Request, make_dao)` | `provide(make_dao)` |
+| An existing value | `provide(Request, instance(value))` | `provide(instance(value))` |
+| A type deriving `Construct` | `provide::<Service>(Request)` | `provide::<Service>()` |
 
-The main registration forms are:
-
-- `provide(scope, factory)`
-- `provide::<T>(scope)` for a type implementing `Construct` (usually with the derive)
-- `scope(ScopeName) [ provide(factory), provide::<T>(), ... ]`
-- `extend(other_registry)`
-- `extend_fragment(client::registrations!(), service::registrations!())` for reusable syntax
-- `instance(value)` for values created outside the container
-
-Use `#[froodi::fragment(name)]` at module scope to save a registry template.
-Fragments contribute registrations to the final typed graph, so dependencies
-can cross fragment boundaries. They can also accept expression arguments.
+Use `extend` to combine registries. A factory in one group can use dependencies
+from another.
 
 ```rust
-use froodi::{Construct, Container, registry};
+use froodi::{Container, DefaultScope::App, Inject, registry};
+use std::sync::Arc;
 
-#[derive(Construct)]
 struct APIClient;
 
-#[froodi::fragment(client)]
-registry! {
-    use froodi::DefaultScope::App;
-    use crate::APIClient;
-
-    provide::<APIClient>(App),
+struct Service {
+    client: Arc<APIClient>,
 }
 
 fn main() {
+    let clients = registry! { provide(App, || Ok(APIClient)) };
     let container = Container::new(registry! {
-        extend_fragment(client!()),
+        extend(clients),
+        provide(App, |Inject(client)| Ok(Service { client })),
     });
-    let _client = container.get::<APIClient>().unwrap();
+    let _service = container.get::<Service>().unwrap();
     container.close();
 }
 ```
 
-`extend_fragment` includes reusable syntax; `extend` accepts registry values.
-Use `.into_registry()` on a final composition when you need an erased `Registry`.
-See the [fragments example][examples/fragments] for composition across modules.
+For a reusable template, move the client registration to module scope.
+
+```rust
+#[froodi::fragment(clients)]
+registry! {
+    provide(App, || Ok(APIClient)),
+}
+```
+
+Use `extend_fragment(clients!())` in place of `extend(clients)`. See the
+[fragments example][examples/fragments] for composition across modules.
 
 ### Finalizer
 
@@ -223,20 +250,13 @@ owning scope closes after a value was resolved through `get`. Transient
 resolution does not schedule a finalizer.
 
 ```rust
-use froodi::{
-    Construct, Container,
-    DefaultScope::Request,
-    registry,
-};
+use froodi::{Container, DefaultScope::Request, registry};
 
-#[derive(Construct)]
 struct Conn;
 
 fn main() {
     let container = Container::new_with_start_scope(registry! {
-        scope(Request) [
-            provide::<Conn>(finalizer = |_dep| println!("Conn finalized")),
-        ]
+        provide(Request, || Ok(Conn), finalizer = |_| println!("Conn finalized")),
     }, Request);
 
     let _conn = container.get::<Conn>().unwrap();
@@ -246,11 +266,11 @@ fn main() {
 
 ### Trait objects
 
-Use `provide::<MemoryUserDao>(boxed = dyn UserDao)` to register a constructed
-value as `Box<dyn UserDao>`. Include additional bounds in the type, as in
-`boxed = dyn UserDao + Send + Sync`. Use the same boxed type in an injection
-field or a `get` request. A custom factory can use
-`boxed!(MemoryUserDao { conn }; UserDao)` to return the same trait object.
+The return type of `make_dao` tells Rust to convert `Box::new(MemoryUserDao { conn })`
+to `Box<dyn UserDao>`. In a closure, `boxed!(MemoryUserDao { conn }; UserDao)`
+performs the same conversion. If `MemoryUserDao` derives `Construct`, use
+`provide::<MemoryUserDao>(boxed = dyn UserDao)` inside the request scope.
+All three forms register `Box<dyn UserDao>`.
 
 ## Features
 
@@ -318,7 +338,7 @@ Use `render_mermaid()` or `render_dot()` for Mermaid or Graphviz.
 
 ## Examples
 
-- [Registration][examples/registration]. Basic synchronous container setup
+- [Registration][examples/registration]. Build the quickstart service with `Construct`
 - [Fragments][examples/fragments]. Compose API client, data access, and service registrations across modules
 - [Async registration][examples/async_registration]. Sync and async factories in one registry
 - [Finalization][examples/finalization]. Scoped cleanup with synchronous finalizers

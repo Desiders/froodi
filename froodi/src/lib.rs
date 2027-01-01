@@ -1,6 +1,14 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 #![forbid(unsafe_code)]
 
+//! Register functions, closures, or existing values in a [`registry!`], then
+//! resolve services from a [`Container`].
+//!
+//! A factory requests shared dependencies with [`Inject`] and fresh values
+//! with [`InjectTransient`]. See [`Instantiator`] for a working example.
+//! If a factory just fills in struct fields, you can derive [`Construct`]
+//! and register the struct with `provide::<T>(scope)` instead.
+
 extern crate alloc;
 
 mod provide;

@@ -21,6 +21,38 @@ use crate::{
     ResolveErrorKind, TypeInfo,
 };
 
+/// An asynchronous factory for a dependency.
+///
+/// Register an `async fn` or a closure returning a future with the same
+/// `provide` syntax as a [synchronous factory](crate::Instantiator).
+/// An async factory can depend on both sync and async providers.
+///
+/// ```
+/// use froodi::{async_impl::Container, instance, registry, DefaultScope::App, Inject, InjectTransient, InstantiatorResult};
+///
+/// struct RequestId(usize);
+/// struct Message(String);
+///
+/// async fn make_message(
+///     Inject(prefix): Inject<String>,
+///     InjectTransient(id): InjectTransient<RequestId>,
+/// ) -> InstantiatorResult<Message> {
+///     Ok(Message(format!("{prefix} {}", id.0)))
+/// }
+///
+/// # #[tokio::main(flavor = "current_thread")]
+/// # async fn main() {
+/// let container = Container::new(registry! {
+///     scope(App) [
+///         provide(instance("Request".to_owned())),
+///         provide(async || Ok(RequestId(7))),
+///         provide(make_message),
+///     ],
+/// });
+/// assert_eq!(container.get::<Message>().await.unwrap().0, "Request 7");
+/// container.close().await;
+/// # }
+/// ```
 pub trait Instantiator<Deps>: Clone + 'static
 where
     Deps: DependencyResolver,

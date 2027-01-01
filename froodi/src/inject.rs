@@ -10,7 +10,11 @@ use crate::{
 #[cfg(feature = "async")]
 use crate::{async_impl::Container as AsyncContainer, registry::Selected};
 
-/// Resolves a shared dependency.
+/// Gives a factory a shared dependency, using the provider's cache setting.
+///
+/// In `Inject(client): Inject<APIClient>`, `client` is an `Arc<APIClient>`
+/// by default, or an `Rc<APIClient>` without `thread_safe`. This is also the
+/// default for fields on a struct deriving [`Construct`](crate::Construct).
 pub struct Inject<Dep, const PREFER_SYNC_OVER_ASYNC: bool = true>(pub RcThreadSafety<Dep>);
 
 impl<Dep: SendSafety + SyncSafety + 'static> DependencyResolver for Inject<Dep> {
@@ -53,7 +57,11 @@ impl<Dep: SendSafety + SyncSafety + 'static> DependencyResolver for Inject<Dep> 
     }
 }
 
-/// Constructs a fresh dependency.
+/// Gives a factory a fresh, owned dependency each time the factory runs.
+///
+/// In `InjectTransient(dao): InjectTransient<Box<dyn UserDao>>`, `dao` is a
+/// `Box<dyn UserDao>`. On a struct deriving [`Construct`](crate::Construct),
+/// use `#[di(inject_transient)]` on the field for the same behavior.
 pub struct InjectTransient<Dep, const PREFER_SYNC_OVER_ASYNC: bool = true>(pub Dep);
 
 impl<Dep: 'static> DependencyResolver for InjectTransient<Dep> {

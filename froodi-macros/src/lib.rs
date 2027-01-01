@@ -63,7 +63,10 @@ pub fn injectable(_attr: TokenStream, item: TokenStream) -> TokenStream {
     expand_with(item, injectable::expand)
 }
 
-/// Builds a struct from dependencies when `provide::<Type>()` registers it.
+/// Generates a factory that fills a struct's fields from registered dependencies.
+///
+/// Use this derive as an alternative to writing a factory function or closure.
+/// Both forms can be used together in the same [`registry!`].
 ///
 /// Derive `Construct` on a named, tuple, or unit struct. By default, a field
 /// uses `Inject` and must be a shared pointer (`Arc<T>` in thread-safe mode,
@@ -164,10 +167,10 @@ pub fn derive_construct(input: TokenStream) -> TokenStream {
 ///
 /// Pass the result to `froodi::Container` or `froodi::async_impl::Container`.
 /// Use `provide(scope, factory)` for one registration, or group registrations
-/// under `scope(scope) [ ... ]`. A factory can be a named function, closure,
-/// captured closure, or `instance(value)`. Synchronous and asynchronous
-/// factories can appear in the same registry; their Rust types select how
-/// they execute.
+/// under `scope(scope) [ ... ]`. Pass a function, a closure, or `instance(value)`
+/// directly. If a factory just fills in struct fields, you can instead derive
+/// `Construct` and use `provide::<Type>(scope)`. A registry can mix both forms
+/// and include synchronous and asynchronous factories.
 ///
 /// For example, a request service can use configuration from another typed
 /// registry value:
