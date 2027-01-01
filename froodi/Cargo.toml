@@ -1,6 +1,6 @@
 [package]
 name = "froodi"
-version = "1.0.0-beta.20"
+version = "1.0.0-beta.21"
 edition = "2021"
 authors = ["Desiders"]
 license = "Apache-2.0"
@@ -42,7 +42,7 @@ ruststream = ["dep:ruststream", "thread_safe", "tokio/rt", "std"]
 anyhow = { version = "1.0", default-features = false }
 axum = { version = ">= 0.6, <= 0.8", default-features = false, optional = true }
 dptree = { version = "0.5", optional = true }
-froodi-macros = { version = "1", path = "../froodi-macros" }
+froodi-macros = { version = "2", path = "../froodi-macros" }
 h2 = { version = "0.4", optional = true }
 maud = { version = "0.28", default-features = false, optional = true }
 parking_lot = { version = "0.12", default-features = false, optional = true }

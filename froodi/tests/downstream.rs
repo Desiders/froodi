@@ -47,7 +47,7 @@ fn downstream_registry_and_renamed_dependency() {
     let (native, macros) = if let Some(packages) = &packaged {
         (
             packages.join(format!("froodi-{froodi_version}")),
-            packages.join("froodi-macros-1.1.0"),
+            packages.join("froodi-macros-2.0.0"),
         )
     } else {
         let macros = native.parent().unwrap().join("froodi-macros");

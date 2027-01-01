@@ -42,7 +42,7 @@ Add Froodi to your application.
 
 ```toml
 [dependencies]
-froodi = "1.0.0-beta.20"
+froodi = "1.0.0-beta.21"
 ```
 
 ### Register functions and closures
@@ -278,7 +278,7 @@ Common feature combinations:
 
 ```toml
 [dependencies]
-froodi = { version = "1.0.0-beta.20", features = ["async", "axum"] } # choose the flags you need
+froodi = { version = "1.0.0-beta.21", features = ["async", "axum"] } # choose the flags you need
 froodi-auto = { version = "1", features = ["async"] }
 ```
 
