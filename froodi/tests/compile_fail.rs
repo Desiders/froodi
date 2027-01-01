@@ -10,6 +10,7 @@ fn registration_errors() {
     let cases = trybuild::TestCases::new();
     for case in [
         "missing",
+        "container_injection",
         "forged_executor",
         "forged_index",
         "bare_resolver",
@@ -32,6 +33,7 @@ fn registration_errors() {
             && matches!(
                 case,
                 "missing"
+                    | "container_injection"
                     | "bare_resolver"
                     | "typed_missing"
                     | "typed_boundaries"
@@ -49,6 +51,7 @@ fn registration_errors() {
     }
     #[cfg(feature = "async")]
     for case in [
+        "async_container_injection",
         "sync_async",
         "sync_transient_async",
         "typed_async_missing",

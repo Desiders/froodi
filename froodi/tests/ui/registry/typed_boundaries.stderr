@@ -23,5 +23,5 @@ note: required by a bound in `froodi::TypedContainer::new`
   |
   | impl TypedContainer {
 ...
-  |     pub fn new<Tree: TypedRegistry, Links>(registry: Registry<Tree>) -> TypedContainer<Index<Tree>>
+  |     pub fn new<Tree: TypedRegistry, Links>(registry: Registry<Tree>) -> TypedContainer<Tree::Index>
   |                      ^^^^^^^^^^^^^ required by this bound in `TypedContainer::new`

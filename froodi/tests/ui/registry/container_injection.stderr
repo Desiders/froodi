@@ -1,0 +1,59 @@
+error[E0277]: no registration provides `froodi::Container`
+ --> tests/ui/registry/container_injection.rs:4:28
+  |
+4 |       let _ = Container::new(registry! {
+  |  _____________--------------_^
+  | |             |
+  | |             required by a bound introduced by this call
+5 | |         provide(App, |_: Inject<Container>| Ok(())),
+6 | |     });
+  | |_____^ `froodi::Container` is requested here, but no `provide(...)` in the registry produces it
+  |
+  = note: register an instantiator or `instance(...)` that returns `froodi::Container`, or `extend(...)` a registry that does
+help: the trait `ProviderPath<froodi::Container, _>` is not implemented for `froodi::registry::linking::Provider<()>`
+      but trait `ProviderPath<(), froodi::registry::linking::Here>` is implemented for it
+ --> src/registry/linking.rs
+  |
+  | impl<Out> ProviderPath<Out, Here> for Provider<Out> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for that trait implementation, expected `()`, found `froodi::Container`
+  = note: required for `Inject<froodi::Container>` to implement `froodi::registry::linking::LinkDependency<froodi::registry::linking::Provider<()>, froodi::registry::linking::LinkedInject<_>>`
+  = note: required for `froodi::registry::registration::Registration<(), {closure@$DIR/tests/ui/registry/container_injection.rs:5:22: 5:44}, (Inject<froodi::Container>,), froodi::macros_utils::typed::NoFinalizer>` to implement `froodi::registry::linking::Link<froodi::registry::linking::Provider<()>, (froodi::registry::linking::LinkedInject<_>,)>`
+  = note: required for `froodi::macros_utils::typed::Registry<froodi::macros_utils::typed::LocatedRegistration<froodi::registry::registration::Registration<(), {closure@$DIR/tests/ui/registry/container_injection.rs:5:22: 5:44}, (Inject<froodi::Container>,), froodi::macros_utils::typed::NoFinalizer>, main::__FroodiRegistrationSource>>` to implement `froodi::registry::frontend::IntoRegistry<(froodi::registry::linking::LinkedInject<_>,)>`
+note: required by a bound in `froodi::Container::new`
+ --> src/container.rs
+  |
+  | impl Container {
+...
+  |     pub fn new<Links>(registry: impl IntoRegistry<Links>) -> Self {
+  |                                      ^^^^^^^^^^^^^^^^^^^ required by this bound in `Container::new`
+
+error[E0277]: no registration provides `froodi::Container`
+ --> tests/ui/registry/container_injection.rs:7:28
+  |
+7 |       let _ = Container::new(registry! {
+  |  _____________--------------_^
+  | |             |
+  | |             required by a bound introduced by this call
+8 | |         provide(App, |_: InjectTransient<Container>| Ok(())),
+9 | |     });
+  | |_____^ `froodi::Container` is requested here, but no `provide(...)` in the registry produces it
+  |
+  = note: register an instantiator or `instance(...)` that returns `froodi::Container`, or `extend(...)` a registry that does
+help: the trait `ProviderPath<froodi::Container, _>` is not implemented for `froodi::registry::linking::Provider<()>`
+      but trait `ProviderPath<(), froodi::registry::linking::Here>` is implemented for it
+ --> src/registry/linking.rs
+  |
+  | impl<Out> ProviderPath<Out, Here> for Provider<Out> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for that trait implementation, expected `()`, found `froodi::Container`
+  = note: required for `InjectTransient<froodi::Container>` to implement `froodi::registry::linking::LinkDependency<froodi::registry::linking::Provider<()>, froodi::registry::linking::LinkedInjectTransient<_>>`
+  = note: required for `froodi::registry::registration::Registration<(), {closure@$DIR/tests/ui/registry/container_injection.rs:8:22: 8:53}, (InjectTransient<froodi::Container>,), froodi::macros_utils::typed::NoFinalizer>` to implement `froodi::registry::linking::Link<froodi::registry::linking::Provider<()>, (froodi::registry::linking::LinkedInjectTransient<_>,)>`
+  = note: required for `froodi::macros_utils::typed::Registry<froodi::macros_utils::typed::LocatedRegistration<froodi::registry::registration::Registration<(), {closure@$DIR/tests/ui/registry/container_injection.rs:8:22: 8:53}, (InjectTransient<froodi::Container>,), froodi::macros_utils::typed::NoFinalizer>, main::__FroodiRegistrationSource>>` to implement `froodi::registry::frontend::IntoRegistry<(froodi::registry::linking::LinkedInjectTransient<_>,)>`
+note: required by a bound in `froodi::Container::new`
+ --> src/container.rs
+  |
+  | impl Container {
+...
+  |     pub fn new<Links>(registry: impl IntoRegistry<Links>) -> Self {
+  |                                      ^^^^^^^^^^^^^^^^^^^ required by this bound in `Container::new`

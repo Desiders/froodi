@@ -73,11 +73,6 @@ where
     })))
 }
 
-#[must_use]
-pub(crate) fn boxed_container_instantiator() -> BoxedCloneInstantiator<ResolveErrorKind, InstantiateErrorKind> {
-    BoxCloneService(Box::new(service_fn(move |container| Ok(Box::new(container) as _))))
-}
-
 macro_rules! impl_instantiator {
     (
         [$($ty:ident),*]

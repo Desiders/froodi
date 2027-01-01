@@ -1150,30 +1150,6 @@ mod tests {
 
     #[test]
     #[traced_test]
-    fn audit_container_self_cache_cycle_blocks_drop() {
-        // Hold the lowest-priority container (where `Container` is registered) directly.
-        let root = Container::new_with_start_scope(
-            registry! {
-                scope(Runtime) [ provide(|| Ok(())) ],
-                scope(App) [ provide(|| Ok(((), ()))) ],
-            }
-            .into_registry(),
-            Runtime,
-        );
-        // Resolve the injected `Container` at its own scope -> caches Arc<Container> into its OWN cache.
-        let _ = root.get::<Container>().unwrap();
-
-        let weak = RcThreadSafety::downgrade(&root.inner);
-        drop(root);
-        // If there were no cycle, all strong refs are gone and upgrade() == None.
-        assert!(
-            weak.upgrade().is_none(),
-            "ContainerInner LEAKED: self-cache cycle keeps strong_count >= 1, Drop/finalizers never run"
-        );
-    }
-
-    #[test]
-    #[traced_test]
     fn test_thread_safe() {
         struct Request1 {
             #[cfg(not(feature = "thread_safe"))]

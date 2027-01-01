@@ -5,27 +5,13 @@ macro_rules! padding {
     };
 }
 
-#[allow(unused_macros)]
-macro_rules! padding_1022 {
+macro_rules! padding_1023 {
     () => {
         froodi::registry! {
             extend(
                 padding!(x x x x x x x x x), padding!(x x x x x x x x),
                 padding!(x x x x x x x), padding!(x x x x x x), padding!(x x x x x),
-                padding!(x x x x), padding!(x x x), padding!(x x), padding!(x),
-            )
-        }
-    };
-}
-
-#[allow(unused_macros)]
-macro_rules! padding_1021 {
-    () => {
-        froodi::registry! {
-            extend(
-                padding!(x x x x x x x x x), padding!(x x x x x x x x),
-                padding!(x x x x x x x), padding!(x x x x x x), padding!(x x x x x),
-                padding!(x x x x), padding!(x x x), padding!(x x), padding!(),
+                padding!(x x x x), padding!(x x x), padding!(x x), padding!(x), padding!(),
             )
         }
     };

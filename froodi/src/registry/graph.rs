@@ -9,7 +9,6 @@ use alloc::{
     string::{String, ToString as _},
     vec::Vec,
 };
-use core::any::TypeId;
 
 /// Factory dependencies from a registry or container.
 ///
@@ -64,19 +63,11 @@ struct Provider<'a> {
     dependencies: &'a [Dependency],
 }
 
-fn is_container(id: TypeId) -> bool {
-    #[cfg(feature = "async")]
-    if id == TypeId::of::<crate::async_impl::Container>() {
-        return true;
-    }
-    id == TypeId::of::<Container>()
-}
-
 impl Registry {
     /// Captures the same registrations and direct dependencies used by [`Self::validate`].
     ///
     /// Does not run factories or require a valid graph, so cycles can be inspected
-    /// before building a container. Unused built-in containers are omitted.
+    /// before building a container.
     #[must_use]
     pub fn graph(&self) -> DependencyGraph {
         let inputs: BTreeSet<_> = self
@@ -90,9 +81,6 @@ impl Registry {
         // A type can have both execution kinds. Only distinct types need qualified labels.
         let mut name_counts = BTreeMap::<String, usize>::new();
         for (key, entry) in &self.entries {
-            if is_container(key.id) && !inputs.contains(key) {
-                continue;
-            }
             *name_counts.entry(key.short_name()).or_default() += 1;
             for (is_async, dependencies, scope) in entry.providers() {
                 groups.entry(Some(scope)).or_default().push(Provider {

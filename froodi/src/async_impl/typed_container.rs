@@ -1,12 +1,11 @@
-use crate::registry::frontend::{Index, IntoRegistry, Root};
 use crate::{
     async_impl::{
         container::{ChildContainerBuilder, ChildContainerWithContext, ChildContainerWithScope, ChildContainerWithScopeAndContext},
         Container,
     },
     registry::{
-        frontend::{Registry, TypedRegistry},
-        linking::{ProviderPath, RegistryIndex},
+        frontend::{IntoRegistry, Registry, TypedRegistry},
+        linking::ProviderPath,
     },
     utils::thread_safety::{RcThreadSafety, SendSafety, SyncSafety},
     Context, ResolveErrorKind, Scope, ScopeErrorKind, ScopeWithErrorKind,
@@ -30,9 +29,8 @@ impl TypedContainer {
     ///
     /// # Panics
     /// Has the same construction and validation failures as [`Container::new`].
-    pub fn new<Tree: TypedRegistry, Links>(registry: Registry<Tree>) -> TypedContainer<Index<Tree>>
+    pub fn new<Tree: TypedRegistry, Links>(registry: Registry<Tree>) -> TypedContainer<Tree::Index>
     where
-        Root<Tree>: RegistryIndex,
         Registry<Tree>: IntoRegistry<Links>,
     {
         TypedContainer::from_inner(Container::new(registry))
@@ -45,9 +43,8 @@ impl TypedContainer {
     pub fn new_with_start_scope<Tree: TypedRegistry, Links>(
         registry: Registry<Tree>,
         scope: impl Scope + Clone,
-    ) -> TypedContainer<Index<Tree>>
+    ) -> TypedContainer<Tree::Index>
     where
-        Root<Tree>: RegistryIndex,
         Registry<Tree>: IntoRegistry<Links>,
     {
         TypedContainer::from_inner(Container::new_with_start_scope(registry, scope))

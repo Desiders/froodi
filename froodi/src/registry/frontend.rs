@@ -1,15 +1,13 @@
 use super::{
-    linking::{Empty, Link, Node, Provider, RegistryIndex},
+    linking::{Empty, Link, Node, RegistryIndex},
     registration::{Linked, LocatedRegistration, Registration},
-    topology::Topology,
 };
 use crate::{
     finalizer::boxed_finalizer_factory,
-    instantiator::{boxed_container_instantiator, RegistrationInstantiator},
+    instantiator::RegistrationInstantiator,
     registry::{Entry, InstantiatorData, RegistrationMetadata, Selected},
     utils::thread_safety::{SendSafety, SyncSafety},
-    Config, Container, DefaultScope, DependencyResolver, Finalizer, Instantiator, Registry as RuntimeRegistry, Scope, ScopeData, Scopes,
-    TypeInfo,
+    DefaultScope, DependencyResolver, Finalizer, Instantiator, Registry as RuntimeRegistry, Scope, ScopeData, Scopes, TypeInfo,
 };
 use alloc::{
     collections::{BTreeMap, BTreeSet},
@@ -17,15 +15,6 @@ use alloc::{
     vec::Vec,
 };
 use core::marker::PhantomData;
-
-#[cfg(feature = "async")]
-use crate::{
-    async_impl::{
-        instantiator::boxed_container_instantiator as boxed_async_container_instantiator, typed_registration::AsyncProvider,
-        Container as AsyncContainer,
-    },
-    registry::AsyncInstantiatorData,
-};
 
 #[doc(hidden)]
 #[derive(Clone, Copy)]
@@ -54,7 +43,7 @@ pub struct Registry<Tree> {
     message = "a typed container requires concrete registrations in typed fragments",
     note = "use Container::new for native fragments or provider declarations"
 )]
-pub trait TypedRegistry {}
+pub trait TypedRegistry: RegistryIndex {}
 
 impl TypedRegistry for Empty {}
 
@@ -171,82 +160,6 @@ where
     }
 }
 
-pub struct ContainerLeaf {
-    pub(crate) scope: ScopeData,
-}
-
-impl RegistryIndex for ContainerLeaf {
-    type Index = Provider<Container>;
-}
-
-impl<Root> Link<Root, ()> for ContainerLeaf {
-    type Linked = Self;
-
-    const TOPOLOGY: Topology = Topology::leaf(&[]);
-
-    fn link(self) -> Self {
-        self
-    }
-}
-
-impl Collect for ContainerLeaf {
-    const ENTRY_COUNT: usize = 1;
-
-    fn collect(self, entries: &mut Vec<CollectedRegistration>, _runtime: &mut Vec<RuntimeRegistry>) {
-        entries.push(CollectedRegistration {
-            key: TypeInfo::of::<Container>(),
-            data: Selected::Sync(InstantiatorData {
-                instantiator: boxed_container_instantiator().into(),
-                finalizer: None,
-                metadata: RegistrationMetadata::new(BTreeSet::new(), Config { cache_provides: false }, self.scope),
-            }),
-        });
-    }
-}
-
-#[cfg(not(feature = "async"))]
-pub(crate) type Root<Tree> = Node<Tree, ContainerLeaf>;
-#[cfg(feature = "async")]
-pub(crate) type Root<Tree> = Node<Tree, Node<ContainerLeaf, AsyncContainerLeaf>>;
-#[cfg(feature = "async")]
-pub struct AsyncContainerLeaf {
-    scope: ScopeData,
-}
-
-#[cfg(feature = "async")]
-impl RegistryIndex for AsyncContainerLeaf {
-    type Index = AsyncProvider<AsyncContainer>;
-}
-
-#[cfg(feature = "async")]
-impl<Root> Link<Root, ()> for AsyncContainerLeaf {
-    type Linked = Self;
-
-    const TOPOLOGY: Topology = Topology::leaf(&[]);
-
-    fn link(self) -> Self {
-        self
-    }
-}
-
-#[cfg(feature = "async")]
-impl Collect for AsyncContainerLeaf {
-    const ENTRY_COUNT: usize = 1;
-
-    fn collect(self, entries: &mut Vec<CollectedRegistration>, _: &mut Vec<RuntimeRegistry>) {
-        entries.push(CollectedRegistration {
-            key: TypeInfo::of::<AsyncContainer>(),
-            data: Selected::Async(AsyncInstantiatorData {
-                instantiator: boxed_async_container_instantiator().into(),
-                finalizer: None,
-                metadata: RegistrationMetadata::new(BTreeSet::new(), Config { cache_provides: false }, self.scope),
-            }),
-        });
-    }
-}
-
-pub(crate) type Index<Tree> = <Root<Tree> as RegistryIndex>::Index;
-
 pub trait IntoRegistry<Links> {
     const VALIDATE: () = ();
     const CYCLES_CHECKED: bool = false;
@@ -270,39 +183,25 @@ impl IntoRegistry<()> for RuntimeRegistry {
 
 impl<Tree, Links> IntoRegistry<Links> for Registry<Tree>
 where
-    Root<Tree>: RegistryIndex + Link<Index<Tree>, Links>,
-    <Root<Tree> as Link<Index<Tree>, Links>>::Linked: Collect,
+    Tree: RegistryIndex + Link<<Tree as RegistryIndex>::Index, Links>,
+    Tree::Linked: Collect,
 {
-    const VALIDATE: () = <Root<Tree> as Link<Index<Tree>, Links>>::VALIDATE;
-    const CYCLES_CHECKED: bool = <Root<Tree> as Link<Index<Tree>, Links>>::TOPOLOGY.can_validate_all_cycles();
+    const VALIDATE: () = Tree::VALIDATE;
+    const CYCLES_CHECKED: bool = Tree::TOPOLOGY.can_validate_all_cycles();
 
     fn into_registry(self) -> RuntimeRegistry {
         IntoRegistry::<Links>::materialize(self).0
     }
 
     fn materialize(self) -> (RuntimeRegistry, Option<Vec<TypeInfo>>) {
-        let mut scopes = self.scopes;
-        scopes.sort_by_key(|scope| scope.priority);
-        #[cfg(not(feature = "async"))]
-        let root = Node(self.tree, ContainerLeaf { scope: scopes[0] });
-        #[cfg(feature = "async")]
-        let root = Node(
-            self.tree,
-            Node(ContainerLeaf { scope: scopes[0] }, AsyncContainerLeaf { scope: scopes[0] }),
-        );
-        let mut entries = Vec::with_capacity(<<Root<Tree> as Link<Index<Tree>, Links>>::Linked as Collect>::ENTRY_COUNT);
-        let mut runtime = Vec::with_capacity(<<Root<Tree> as Link<Index<Tree>, Links>>::Linked as Collect>::RUNTIME_COUNT);
-        root.link().collect(&mut entries, &mut runtime);
-        assemble(
-            entries,
-            runtime,
-            scopes,
-            <Root<Tree> as Link<Index<Tree>, Links>>::TOPOLOGY.has_fixed_ids(),
-        )
+        let mut entries = Vec::with_capacity(Tree::Linked::ENTRY_COUNT);
+        let mut runtime = Vec::with_capacity(Tree::Linked::RUNTIME_COUNT);
+        self.tree.link().collect(&mut entries, &mut runtime);
+        assemble(entries, runtime, self.scopes, Tree::TOPOLOGY.has_fixed_ids())
     }
 }
 
-// Keep runtime assembly closures independent of Root and Links.
+// Keep runtime assembly closures independent of Tree and Links.
 fn assemble(
     entries: Vec<CollectedRegistration>,
     runtime: Vec<RuntimeRegistry>,

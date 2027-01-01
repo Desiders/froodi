@@ -32,22 +32,18 @@ use core::{any::TypeId, slice::Iter};
 
 #[cfg(feature = "async")]
 use crate::async_impl::{
-    finalizer::BoxedCloneFinalizer as AsyncBoxedCloneFinalizer,
-    instantiator::{
-        boxed_container_instantiator as boxed_async_container_instantiator, RegistrationInstantiator as AsyncRegistrationInstantiator,
-    },
-    Container as AsyncContainer,
+    finalizer::BoxedCloneFinalizer as AsyncBoxedCloneFinalizer, instantiator::RegistrationInstantiator as AsyncRegistrationInstantiator,
 };
 
 use crate::{
     any::TypeInfo,
-    dependency::{Dependency, EMPTY_DEPENDENCIES},
+    dependency::Dependency,
     errors::{ResolveErrorKind, ValidationErrorKind},
     finalizer::BoxedCloneFinalizer,
-    instantiator::{boxed_container_instantiator, RegistrationInstantiator},
+    instantiator::RegistrationInstantiator,
     scope::{ScopeData, ScopeDataWithChildScopesData},
     utils::thread_safety::RcThreadSafety,
-    Config, Container, DefaultScope, Scope, Scopes,
+    Config,
 };
 
 #[derive(Clone)]
@@ -399,44 +395,11 @@ impl Registry {
         Some((len as usize, keys))
     }
 
-    #[allow(clippy::similar_names)]
-    pub(crate) fn new<T, S, const N: usize>(entries: BTreeMap<TypeInfo, InstantiatorData>) -> Self
-    where
-        S: Scope,
-        T: Scopes<N, Scope = S>,
-    {
-        let (scope, child_scopes) = T::all();
-        let scope_data = scope.into();
-        let mut registry = Self::default();
-        for (key, data) in entries {
-            registry.insert(key, Selected::Sync(data));
-        }
-        registry.insert(
-            TypeInfo::new::<Container>("Container"),
-            Selected::Sync(InstantiatorData {
-                instantiator: boxed_container_instantiator().into(),
-                finalizer: None,
-                metadata: RegistrationMetadata::new(EMPTY_DEPENDENCIES, Config { cache_provides: false }, scope_data),
-            }),
-        );
-        #[cfg(feature = "async")]
-        registry.insert(
-            TypeInfo::new::<AsyncContainer>("async_impl::Container"),
-            Selected::Async(AsyncInstantiatorData {
-                instantiator: boxed_async_container_instantiator().into(),
-                finalizer: None,
-                metadata: RegistrationMetadata::new(EMPTY_DEPENDENCIES, Config { cache_provides: false }, scope_data),
-            }),
-        );
-        registry.scopes_data.push(scope_data);
-        registry.scopes_data.extend(child_scopes.into_iter().map(Into::into));
-        registry
-    }
-
+    /// Creates an empty registry with the default scope hierarchy.
     #[inline]
     #[must_use]
     pub fn new_with_default_entries() -> Self {
-        Self::new::<DefaultScope, DefaultScope, 5>(BTreeMap::new())
+        frontend::Registry::empty().into_registry()
     }
 
     pub(crate) fn insert(&mut self, key: TypeInfo, selected: Selected) {

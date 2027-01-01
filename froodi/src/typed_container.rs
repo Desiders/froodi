@@ -1,8 +1,8 @@
 use core::marker::PhantomData;
 
 use crate::registry::{
-    frontend::{Index, IntoRegistry, Registry, Root, TypedRegistry},
-    linking::{RegistryIndex, SyncProviderPath},
+    frontend::{IntoRegistry, Registry, TypedRegistry},
+    linking::SyncProviderPath,
 };
 use crate::{
     container::{ChildContainerBuilder, ChildContainerWithContext, ChildContainerWithScope, ChildContainerWithScopeAndContext},
@@ -33,9 +33,8 @@ impl TypedContainer {
     ///
     /// # Panics
     /// Has the same construction and validation failures as [`Container::new`].
-    pub fn new<Tree: TypedRegistry, Links>(registry: Registry<Tree>) -> TypedContainer<Index<Tree>>
+    pub fn new<Tree: TypedRegistry, Links>(registry: Registry<Tree>) -> TypedContainer<Tree::Index>
     where
-        Root<Tree>: RegistryIndex,
         Registry<Tree>: IntoRegistry<Links>,
     {
         TypedContainer::from_inner(Container::new(registry))
@@ -45,9 +44,8 @@ impl TypedContainer {
     ///
     /// # Panics
     /// Has the same failures as [`Container::new_with_start_scope`].
-    pub fn new_with_start_scope<Tree: TypedRegistry, Links>(registry: Registry<Tree>, scope: impl Scope) -> TypedContainer<Index<Tree>>
+    pub fn new_with_start_scope<Tree: TypedRegistry, Links>(registry: Registry<Tree>, scope: impl Scope) -> TypedContainer<Tree::Index>
     where
-        Root<Tree>: RegistryIndex,
         Registry<Tree>: IntoRegistry<Links>,
     {
         TypedContainer::from_inner(Container::new_with_start_scope(registry, scope))

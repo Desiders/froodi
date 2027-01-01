@@ -362,3 +362,25 @@ async fn close_runs_finalizer_and_resets_cache() {
     assert_eq!(after.0, 1);
     assert_eq!(inst_count.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn neither_container_is_registered_implicitly() {
+    let container = Container::new(registry! {}.into_registry());
+
+    assert!(matches!(
+        container.get::<Container>().await,
+        Err(ResolveErrorKind::NoInstantiator { .. })
+    ));
+    assert!(matches!(
+        container.get_transient::<Container>().await,
+        Err(ResolveErrorKind::NoInstantiator { .. })
+    ));
+    assert!(matches!(
+        container.get::<froodi::Container>().await,
+        Err(ResolveErrorKind::NoInstantiator { .. })
+    ));
+    assert!(matches!(
+        container.get_transient::<froodi::Container>().await,
+        Err(ResolveErrorKind::NoInstantiator { .. })
+    ));
+}

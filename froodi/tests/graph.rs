@@ -176,7 +176,7 @@ fn html_continues_long_chains_in_order_and_keeps_disconnected_nodes() {
 }
 
 #[test]
-fn containers_only_appear_when_requested() {
+fn empty_registries_have_no_providers() {
     let empty = registry! {}.into_registry().graph();
     assert!(empty.is_empty());
     assert_eq!(empty.render_mermaid(), "flowchart LR\n");
@@ -187,10 +187,7 @@ fn containers_only_appear_when_requested() {
         assert!(!html.contains("<script"));
     }
 
-    let container = TypedContainer::new(registry! { provide(App, |_: Inject<Container>| Ok(Handler)) });
-    let text = container.graph().render_mermaid();
-    assert!(text.contains("n0_0[\"Container\"]"));
-    assert!(text.contains("n1_0 --> n0_0"));
+    assert!(TypedContainer::new(registry! {}).graph().is_empty());
 }
 
 #[test]

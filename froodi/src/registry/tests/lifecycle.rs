@@ -4,7 +4,7 @@ use alloc::{format, string::ToString as _, vec, vec::Vec};
 
 use crate::registry;
 use crate::{
-    instance, Config as RegistrationConfig, Container, Context, DefaultScope::*, Inject, InjectTransient, InstantiateErrorKind,
+    instance, Config as RegistrationConfig, Container, Context, DefaultScope::*, Inject, InjectTransient, InstantiateErrorKind, Registry,
     ResolveErrorKind, ScopeWithErrorKind,
 };
 use anyhow::anyhow;
@@ -397,20 +397,15 @@ fn dropping_the_last_handle_closes_the_container() {
 }
 
 #[test]
-fn the_container_itself_is_a_root_scope_dependency() {
-    struct Probe(bool);
-    let app = Container::new(registry! {
-        provide(App, make_config),
-        provide(Request, |Inject(container): Inject<Container>| {
-            Ok::<_, InstantiateErrorKind>(Probe(container.get::<Config>().is_ok()))
-        }),
-    });
+fn default_registry_supplies_scopes_without_registering_the_container() {
+    let app = Container::new(Registry::new_with_default_entries());
     let request = app.enter_build().unwrap();
 
-    let root = request.get::<Container>().unwrap();
-
-    assert!(!request.get::<Probe>().unwrap().0);
-    assert!(root.get::<Config>().is_err());
+    assert!(matches!(request.get::<Container>(), Err(ResolveErrorKind::NoInstantiator { .. })));
+    assert!(matches!(
+        request.get_transient::<Container>(),
+        Err(ResolveErrorKind::NoInstantiator { .. })
+    ));
 }
 
 #[test]

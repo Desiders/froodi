@@ -1,5 +1,3 @@
-#[cfg(feature = "async")]
-use crate::async_impl::Container as AsyncContainer;
 use crate::{
     lock::PerTypeSyncLocks,
     registry,
@@ -16,13 +14,7 @@ use core::ptr;
 fn indexed_and_type_lookups_share_a_lock() {
     let registry = registry! { provide(App, || Ok(7_u32)) }.into_registry();
     let type_info = TypeInfo::of::<u32>();
-    let keys = [
-        type_info.clone(),
-        type_info.clone(),
-        TypeInfo::of::<Container>(),
-        #[cfg(feature = "async")]
-        TypeInfo::of::<AsyncContainer>(),
-    ];
+    let keys = [type_info.clone(), type_info.clone()];
     let registry = prepare(registry, false, Some(keys.into()));
     let by_type = registry.get(&type_info).unwrap().metadata.lock_id;
     let first_id = registry.indexed[0].1.sync().unwrap().metadata.lock_id;
@@ -53,11 +45,10 @@ fn child_and_unindexed_containers_share_their_locks() {
     let unindexed = Container::new(Registry::new_with_default_entries());
     assert!(unindexed.inner.registry.indexed.is_empty());
     assert!(unindexed.inner.registry.indexed_lock_keys(false).is_none());
-    let implicit = unindexed.get::<Container>().unwrap();
-    let container_type = TypeInfo::of::<Container>();
+    let request = unindexed.clone().enter_build().unwrap();
     let id = RegistrationId::UNINDEXED_LOCK;
-    let outer = unindexed.per_type_locks.get(&container_type, id);
-    let inner = implicit.per_type_locks.get(&container_type, id);
+    let outer = unindexed.per_type_locks.get(&type_info, id);
+    let inner = request.per_type_locks.get(&type_info, id);
     assert!(ptr::eq(&*outer, &*inner));
 }
 

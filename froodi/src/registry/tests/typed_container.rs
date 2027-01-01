@@ -1,11 +1,11 @@
 #[cfg(feature = "async")]
-use crate::async_impl::{Container as AsyncContainer, TypedContainer as AsyncTypedContainer, TypedContainerExt as _};
+use crate::async_impl::{TypedContainer as AsyncTypedContainer, TypedContainerExt as _};
 use crate::{
     instance, registry,
     utils::thread_safety::RcThreadSafety,
     Config, Container, Context,
     DefaultScope::{App, Request, Runtime},
-    Inject, InjectTransient, InstantiateErrorKind, TypedContainer, TypedContainerExt as _,
+    Inject, InjectTransient, InstantiateErrorKind, ResolveErrorKind, TypedContainer, TypedContainerExt as _,
 };
 use alloc::string::String;
 #[cfg(feature = "async")]
@@ -98,11 +98,17 @@ fn cache_policy_and_finalizers_use_the_original_container() {
 }
 
 #[test]
-fn empty_registries_and_explicit_start_scopes_keep_implicit_providers() {
-    let container = TypedContainer::new(registry!());
-    assert!(container.get::<Container>().is_ok());
-    assert!(container.get_transient::<Container>().is_ok());
+fn empty_registry_has_no_implicit_container() {
+    let container = TypedContainer::new(registry!()).into_container();
+    assert!(matches!(container.get::<Container>(), Err(ResolveErrorKind::NoInstantiator { .. })));
+    assert!(matches!(
+        container.get_transient::<Container>(),
+        Err(ResolveErrorKind::NoInstantiator { .. })
+    ));
+}
 
+#[test]
+fn explicit_start_scope_preserves_provider_proofs() {
     let container = TypedContainer::new_with_start_scope(registry! { provide(Runtime, instance(7u32)) }, Runtime);
     assert_eq!(*container.get::<u32>().unwrap(), 7);
     assert_eq!(*container.enter_build().unwrap().get::<u32>().unwrap(), 7);
@@ -156,10 +162,6 @@ async fn async_lookup_preserves_sync_fallback_scopes_and_finalizers() {
     assert_eq!(&*child.get::<String>().await.unwrap(), "context");
     let child = container.enter().with_scope(Request).build().unwrap();
     assert_eq!(&*child.into_container().get::<String>().await.unwrap(), "7");
-
-    let empty = AsyncTypedContainer::new_with_start_scope(registry!(), Runtime);
-    assert!(empty.get::<Container>().await.is_ok());
-    assert!(empty.get::<AsyncContainer>().await.is_ok());
 }
 
 #[cfg(feature = "thread_safe")]

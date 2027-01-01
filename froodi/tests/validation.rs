@@ -42,12 +42,12 @@ fn rejects_oversized_sync_cycles_at_runtime() {
     struct Cycle;
 
     on_large_stack(|| {
-        // 1,022 padding leaves + Cycle + extra unit leaf + implicit container = 1,025.
+        // 1,023 padding leaves + Cycle + extra unit leaf = 1,025.
         let result = std::panic::catch_unwind(|| {
             let _ = Container::new(registry! {
                 provide(App, |_: Inject<Cycle>| Ok::<_, InstantiateErrorKind>(Cycle)),
                 provide(App, || Ok::<_, InstantiateErrorKind>(())),
-                extend(padding_1022!()),
+                extend(padding_1023!()),
             });
         });
 
@@ -63,12 +63,12 @@ fn rejects_oversized_async_cycles_at_runtime() {
     struct Cycle;
 
     on_large_stack(|| {
-        // 1,021 padding leaves + Cycle + extra unit leaf + two implicit containers = 1,025.
+        // 1,023 padding leaves + Cycle + extra unit leaf = 1,025.
         let result = std::panic::catch_unwind(|| {
             let _ = Container::new(registry! {
                 provide(App, async |_: Inject<Cycle>| Ok::<_, InstantiateErrorKind>(Cycle)),
                 provide(App, async || Ok::<_, InstantiateErrorKind>(())),
-                extend(padding_1021!()),
+                extend(padding_1023!()),
             });
         });
 

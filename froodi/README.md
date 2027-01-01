@@ -160,7 +160,8 @@ fn main() {
 
 ### Container
 
-The container holds resolved scoped dependencies and is used to access them.
+Use the container to resolve services at the application boundary.
+Froodi does not register the container itself. Inject the dependencies each service needs.
 
 - `get::<T>()` resolves a dependency according to its scope and cache settings
 - `get_transient::<T>()` constructs a fresh value instead of using its cache or

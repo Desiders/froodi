@@ -195,14 +195,7 @@ fn one_instantiator_preserves_parameter_positions_in_different_topologies() {
     assert_eq!(second.get_transient::<Combined>().unwrap().0, [33, 44, 33]);
     assert_eq!(
         first.inner.registry.indexed.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>(),
-        [
-            TypeInfo::of::<First>(),
-            TypeInfo::of::<Combined>(),
-            TypeInfo::of::<Second>(),
-            TypeInfo::of::<SyncContainer>(),
-            #[cfg(feature = "async")]
-            TypeInfo::of::<AsyncContainer>(),
-        ]
+        [TypeInfo::of::<First>(), TypeInfo::of::<Combined>(), TypeInfo::of::<Second>()]
     );
     let RegistrationInstantiator::Linked(executor) = &first.inner.registry.get(&TypeInfo::of::<Combined>()).unwrap().instantiator else {
         panic!("expected linked instantiator");
@@ -254,13 +247,7 @@ async fn fixed_async_plan_shares_ids_with_sync_dependencies() {
             provide(App, |first: Inject<First>| Ok(Second(first.0.0 * 2))),
         }),
     });
-    let keys = [
-        TypeInfo::of::<Combined>(),
-        TypeInfo::of::<First>(),
-        TypeInfo::of::<Second>(),
-        TypeInfo::of::<SyncContainer>(),
-        TypeInfo::of::<AsyncContainer>(),
-    ];
+    let keys = [TypeInfo::of::<Combined>(), TypeInfo::of::<First>(), TypeInfo::of::<Second>()];
     assert_eq!(
         container
             .inner
