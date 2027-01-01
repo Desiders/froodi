@@ -248,11 +248,11 @@ impl Container {
                 debug!("Cached");
             }
             if finalizer.is_some() {
-                cache.push_resolved(Resolved {
+                cache.resolved.push(Resolved {
                     type_info,
                     dependency: dependency.clone(),
                 });
-                debug!("Pushed to resolved set");
+                debug!("Queued for finalization");
             }
         }
         Ok(dependency)
@@ -1272,27 +1272,15 @@ mod tests {
         let _ = request_container.get::<((), (), (), (), ())>().await.unwrap();
         let _ = request_container.get::<((), (), (), ())>().await.unwrap();
 
-        let runtime_container_resolved_set_count = app_container
-            .sync
-            .inner
-            .parent
-            .as_ref()
-            .unwrap()
-            .inner
-            .cache
-            .read()
-            .resolved
-            .0
-            .len();
-        let app_container_resolved_set_count =
-            app_container.sync.inner.cache.read().resolved.0.len() + app_container.inner.cache.read().resolved.0.len();
-        let request_container_resolved_set_count = request_container.sync.inner.cache.read().resolved.0.len();
+        let runtime_finalizers = app_container.sync.inner.parent.as_ref().unwrap().inner.cache.read().resolved.len();
+        let app_finalizers = app_container.sync.inner.cache.read().resolved.len() + app_container.inner.cache.read().resolved.len();
+        let request_finalizers = request_container.sync.inner.cache.read().resolved.len();
 
         request_container.close().await;
 
-        assert_eq!(runtime_container_resolved_set_count, 1);
-        assert_eq!(app_container_resolved_set_count, 2);
-        assert_eq!(request_container_resolved_set_count, 2);
+        assert_eq!(runtime_finalizers, 1);
+        assert_eq!(app_finalizers, 2);
+        assert_eq!(request_finalizers, 2);
 
         assert_eq!(finalizer_1_request_call_count.load(Ordering::SeqCst), 0);
         assert_eq!(finalizer_1_request_call_position.load(Ordering::SeqCst), 0);

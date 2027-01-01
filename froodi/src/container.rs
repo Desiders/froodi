@@ -8,17 +8,15 @@ use alloc::boxed::Box;
 use tracing::trace;
 use tracing::{debug, error};
 
-use super::cache::Cache;
 #[cfg(feature = "thread_safe")]
 use crate::lock::PerTypeSyncLocks;
-use crate::registry::{finish, IntoRegistry};
 use crate::{
     any::TypeInfo,
-    cache::Resolved,
+    cache::{Cache, Resolved},
     context::Context,
     errors::{ResolveErrorKind, ScopeErrorKind, ScopeWithErrorKind},
     lock::LocalLock,
-    registry::{InstantiatorData, RegistrationMetadata, Registry, Selection},
+    registry::{finish, InstantiatorData, IntoRegistry, RegistrationMetadata, Registry, Selection},
     scope::{Scope, ScopeData, ScopeDataWithChildScopesData},
     utils::thread_safety::{RcThreadSafety, SendSafety, SyncSafety},
 };
@@ -207,11 +205,11 @@ impl Container {
                 debug!("Cached");
             }
             if has_finalizer {
-                cache.push_resolved(Resolved {
+                cache.resolved.push(Resolved {
                     type_info,
                     dependency: dependency.clone(),
                 });
-                debug!("Pushed to resolved set");
+                debug!("Queued for finalization");
             }
         }
         Ok(dependency)
@@ -1036,15 +1034,15 @@ mod tests {
         let _ = request_container.get::<((), (), (), (), ())>().unwrap();
         let _ = request_container.get::<((), (), (), ())>().unwrap();
 
-        let runtime_container_resolved_set_count = app_container.inner.parent.as_ref().unwrap().inner.cache.read().resolved.0.len();
-        let app_container_resolved_set_count = app_container.inner.cache.read().resolved.0.len();
-        let request_container_resolved_set_count = request_container.inner.cache.read().resolved.0.len();
+        let runtime_finalizers = app_container.inner.parent.as_ref().unwrap().inner.cache.read().resolved.len();
+        let app_finalizers = app_container.inner.cache.read().resolved.len();
+        let request_finalizers = request_container.inner.cache.read().resolved.len();
 
         request_container.close();
 
-        assert_eq!(runtime_container_resolved_set_count, 1);
-        assert_eq!(app_container_resolved_set_count, 1);
-        assert_eq!(request_container_resolved_set_count, 2);
+        assert_eq!(runtime_finalizers, 1);
+        assert_eq!(app_finalizers, 1);
+        assert_eq!(request_finalizers, 2);
 
         assert_eq!(finalizer_1_request_call_count.load(Ordering::SeqCst), 0);
         assert_eq!(finalizer_1_request_call_position.load(Ordering::SeqCst), 0);

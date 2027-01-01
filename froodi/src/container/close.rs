@@ -1,13 +1,17 @@
 use tracing::debug;
 
 use super::{Container, ContainerInner};
-use crate::{cache::Resolved, registry::InstantiatorData, service::Service as _};
+use crate::{
+    cache::{ClosingCache, Resolved},
+    registry::InstantiatorData,
+    service::Service as _,
+};
 
 impl Container {
     /// Closes the container, calling finalizers for resolved dependencies in LIFO order.
     ///
-    /// # Warning
-    /// This method can be called multiple times, but it will only call finalizers for dependencies that were resolved since the last call
+    /// Closing resets the scope's cache to its context before finalizers run.
+    /// Values resolved during cleanup belong to the next close.
     #[inline]
     pub fn close(&self) {
         self.inner.close();
@@ -27,8 +31,8 @@ impl ContainerInner {
     }
 
     pub(crate) fn close_scope(&self) {
-        let mut resolved_set = { self.cache.write().take_resolved_set() };
-        while let Some(Resolved { type_info, dependency }) = resolved_set.0.pop_back() {
+        let mut closing = ClosingCache::new(&self.cache, &self.context);
+        while let Some(Resolved { type_info, dependency }) = closing.pop() {
             let InstantiatorData { finalizer, .. } = self
                 .registry
                 .get(&type_info)
@@ -39,8 +43,6 @@ impl ContainerInner {
                 debug!(%type_info, "Finalizer called");
             }
         }
-
-        self.cache.write().map.clone_from(&self.context.map);
     }
 }
 

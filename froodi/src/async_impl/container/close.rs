@@ -9,15 +9,18 @@ use tracing::{debug, warn};
 use super::{Container, ContainerInner, InstantiatorData, SyncContainerInner};
 use crate::{
     async_impl::{finalizer::BoxedCloneFinalizer, service::Service as _},
-    cache::{Resolved, ResolvedSet},
+    cache::{ClosingCache, Resolved},
     utils::{future::BoxFuture, thread_safety::SendSafety},
 };
 
 impl Container {
     /// Closes the container, calling finalizers for resolved dependencies in LIFO order.
     ///
-    /// # Warning
-    /// This method can be called multiple times, but it will only call finalizers for dependencies that were resolved since the last call
+    /// Each scope's cache resets to its context before its finalizers run.
+    /// Values resolved in that cache during cleanup belong to the next close.
+    ///
+    /// Dropping the future cancels the running finalizer. Call `close` again
+    /// to run the remaining finalizers. A started finalizer is never retried.
     pub fn close(&self) -> impl Future<Output = ()> + SendSafety + '_ {
         let mut suspended = None;
         poll_fn(move |cx| match &mut suspended {
@@ -89,22 +92,15 @@ struct RunningFinalizer {
 
 struct AsyncClosing<'a> {
     running: Option<RunningFinalizer>,
-    remaining: Option<ResolvedSet>,
+    remaining: Option<ClosingCache<'a>>,
     scope: &'a ContainerInner,
 }
 
 impl<'a> AsyncClosing<'a> {
     fn new(scope: &'a ContainerInner) -> Self {
-        let mut cache = scope.cache.write();
-        let remaining = if cache.resolved.0.is_empty() {
-            cache.map.clone_from(&scope.context.map);
-            None
-        } else {
-            Some(cache.take_resolved_set())
-        };
         Self {
             running: None,
-            remaining,
+            remaining: Some(ClosingCache::new(&scope.cache, &scope.context)),
             scope,
         }
     }
@@ -126,7 +122,7 @@ impl Future for AsyncClosing<'_> {
                 debug!(type_info = %type_name, "Finalizer called");
             }
 
-            let Some(Resolved { type_info, dependency }) = remaining.0.pop_back() else {
+            let Some(Resolved { type_info, dependency }) = remaining.pop() else {
                 break;
             };
             let InstantiatorData { finalizer, .. } = this
@@ -143,15 +139,15 @@ impl Future for AsyncClosing<'_> {
                 });
             }
         }
+        // Release this scope before the sync scope or a parent starts closing.
         this.remaining = None;
-        this.scope.cache.write().map.clone_from(&this.scope.context.map);
         Poll::Ready(())
     }
 }
 
 impl Drop for ContainerInner {
     fn drop(&mut self) {
-        let pending = self.cache.get_mut().resolved.0.len();
+        let pending = self.cache.get_mut().resolved.len();
         if pending > 0 {
             warn!(
                 scope = %self.scope_data,

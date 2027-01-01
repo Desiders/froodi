@@ -272,3 +272,34 @@ fn test_close_child_does_not_finalize_parent() {
         "child finalizer not run again by parent close",
     );
 }
+
+#[test]
+fn dropping_a_cached_value_can_resolve_another_dependency() {
+    #[cfg(not(feature = "thread_safe"))]
+    use alloc::rc::Weak;
+    #[cfg(feature = "thread_safe")]
+    use alloc::sync::Weak;
+
+    struct Callback(Weak<Container>, RcThreadSafety<AtomicU8>);
+
+    impl Drop for Callback {
+        fn drop(&mut self) {
+            let owner = self.0.upgrade().unwrap();
+            assert_eq!(*owner.get::<u32>().unwrap(), 42);
+            self.1.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let calls = RcThreadSafety::new(AtomicU8::new(0));
+    let app = RcThreadSafety::<Container>::new_cyclic(|weak| {
+        let handle = weak.clone();
+        let calls = calls.clone();
+        Container::new(registry! {
+            provide(App, move || Ok(Callback(handle.clone(), calls.clone()))),
+            provide(App, || Ok(42u32)),
+        })
+    });
+    drop(app.get::<Callback>().unwrap());
+    app.close();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}

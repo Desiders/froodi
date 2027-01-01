@@ -1,8 +1,9 @@
-use alloc::collections::vec_deque::VecDeque;
+use alloc::vec::Vec;
 use core::{any::TypeId, mem};
 
 use crate::{
     any::{Map, TypeInfo},
+    lock::LocalLock,
     utils::thread_safety::{RcAnyThreadSafety, RcThreadSafety, SendSafety, SyncSafety},
     Context,
 };
@@ -10,7 +11,7 @@ use crate::{
 #[derive(Clone)]
 pub(crate) struct Cache {
     pub(crate) map: Map,
-    pub(crate) resolved: ResolvedSet,
+    pub(crate) resolved: Vec<Resolved>,
 }
 
 impl Cache {
@@ -19,7 +20,7 @@ impl Cache {
     pub fn new() -> Self {
         Self {
             map: Map::new(),
-            resolved: ResolvedSet::new(),
+            resolved: Vec::new(),
         }
     }
 
@@ -42,7 +43,7 @@ impl Cache {
     pub(crate) fn child(&self) -> Self {
         Self {
             map: self.map.clone(),
-            resolved: ResolvedSet::new(),
+            resolved: Vec::new(),
         }
     }
 
@@ -50,16 +51,41 @@ impl Cache {
     pub(crate) fn get<T: SendSafety + SyncSafety + 'static>(&self, type_id: &TypeId) -> Option<RcThreadSafety<T>> {
         self.map.get(type_id).and_then(|boxed| boxed.clone().downcast().ok())
     }
+}
 
-    #[inline]
-    pub(crate) fn push_resolved(&mut self, resolved: Resolved) {
-        self.resolved.push(resolved);
+// Keep the old values alive through finalization. Their destructors can call
+// back into the container, so they must run outside the cache lock.
+pub(crate) struct ClosingCache<'a> {
+    cache: &'a LocalLock<Cache>,
+    previous: Cache,
+}
+
+impl<'a> ClosingCache<'a> {
+    pub(crate) fn new(cache: &'a LocalLock<Cache>, context: &Context) -> Self {
+        let next = Cache {
+            map: context.map.clone(),
+            resolved: Vec::new(),
+        };
+        let previous = mem::replace(&mut *cache.write(), next);
+        Self { cache, previous }
     }
 
-    #[inline]
-    #[must_use]
-    pub(crate) fn take_resolved_set(&mut self) -> ResolvedSet {
-        mem::take(&mut self.resolved)
+    pub(crate) fn pop(&mut self) -> Option<Resolved> {
+        self.previous.resolved.pop()
+    }
+}
+
+impl Drop for ClosingCache<'_> {
+    fn drop(&mut self) {
+        let pending = &mut self.previous.resolved;
+        if pending.is_empty() {
+            return;
+        }
+
+        // If close was interrupted, newer values must still be finalized first.
+        let mut cache = self.cache.write();
+        pending.append(&mut cache.resolved);
+        mem::swap(pending, &mut cache.resolved);
     }
 }
 
@@ -69,25 +95,12 @@ pub(crate) struct Resolved {
     pub(crate) dependency: RcAnyThreadSafety,
 }
 
-#[derive(Default, Clone)]
-pub(crate) struct ResolvedSet(pub(crate) VecDeque<Resolved>);
-
-impl ResolvedSet {
-    pub(crate) fn new() -> Self {
-        Self(VecDeque::new())
-    }
-
-    pub(crate) fn push(&mut self, resolved: Resolved) {
-        self.0.push_back(resolved);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     extern crate std;
 
-    use super::{Cache, Resolved};
-    use crate::{any::TypeInfo, utils::thread_safety::RcThreadSafety, Context};
+    use super::{Cache, ClosingCache, Resolved};
+    use crate::{any::TypeInfo, lock::LocalLock, utils::thread_safety::RcThreadSafety, Context};
     use core::any::TypeId;
 
     #[derive(Debug, PartialEq, Eq)]
@@ -136,8 +149,8 @@ mod tests {
         let value = RcThreadSafety::new(Foo(7));
         parent.insert_rc::<Foo>(id, value.clone());
 
-        parent.push_resolved(resolved_of(Bar(1)));
-        assert_eq!(parent.resolved.0.len(), 1);
+        parent.resolved.push(resolved_of(Bar(1)));
+        assert_eq!(parent.resolved.len(), 1);
 
         let mut child = parent.child();
         parent.insert_rc(id, RcThreadSafety::new(Foo(8)));
@@ -149,8 +162,8 @@ mod tests {
         assert_eq!(*parent.get::<Foo>(&id).unwrap(), Foo(8));
         assert_eq!(*child.get::<Foo>(&id).unwrap(), Foo(9));
 
-        assert_eq!(child.resolved.0.len(), 0);
-        assert_eq!(parent.resolved.0.len(), 1);
+        assert_eq!(child.resolved.len(), 0);
+        assert_eq!(parent.resolved.len(), 1);
     }
 
     #[test]
@@ -170,19 +183,19 @@ mod tests {
     }
 
     #[test]
-    fn push_and_take_resolved_set() {
+    fn interrupted_close_preserves_lifo_order_across_new_resolutions() {
         let mut cache = Cache::new();
-        assert_eq!(cache.resolved.0.len(), 0);
+        cache.resolved.push(resolved_of(Foo(1)));
+        cache.resolved.push(resolved_of(Bar(2)));
+        let cache = LocalLock::new(cache);
+        let mut closing = ClosingCache::new(&cache, &Context::new());
+        assert_eq!(closing.pop().unwrap().type_info, TypeInfo::of::<Bar>());
+        cache.write().resolved.push(resolved_of(Bar(3)));
+        drop(closing);
 
-        cache.push_resolved(resolved_of(Foo(1)));
-        cache.push_resolved(resolved_of(Bar(2)));
-        assert_eq!(cache.resolved.0.len(), 2);
-
-        let taken = cache.take_resolved_set();
-        assert_eq!(taken.0.len(), 2);
-        assert_eq!(cache.resolved.0.len(), 0);
-
-        let taken_again = cache.take_resolved_set();
-        assert_eq!(taken_again.0.len(), 0);
+        let mut retry = ClosingCache::new(&cache, &Context::new());
+        assert_eq!(retry.pop().unwrap().dependency.downcast_ref::<Bar>(), Some(&Bar(3)));
+        assert_eq!(retry.pop().unwrap().dependency.downcast_ref::<Foo>(), Some(&Foo(1)));
+        assert!(retry.pop().is_none());
     }
 }

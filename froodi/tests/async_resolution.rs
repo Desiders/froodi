@@ -271,6 +271,47 @@ async fn get_request_scoped_from_app_returns_no_accessible() {
 }
 
 #[tokio::test]
+async fn cancelled_close_releases_running_value_and_preserves_pending_finalizers() {
+    use core::{
+        future::Future,
+        task::{Context, Waker},
+    };
+
+    let completed = RcThreadSafety::new(AtomicU8::new(0));
+    let started = RcThreadSafety::new(AtomicU8::new(0));
+    let app = Container::new(registry! {
+        provide(App, async || Ok(1u32), finalizer = {
+            let completed = completed.clone();
+            move |_| {
+                let completed = completed.clone();
+                async move { completed.fetch_add(1, Ordering::SeqCst); }
+            }
+        }),
+        provide(App, async || Ok(2u64), finalizer = {
+            let started = started.clone();
+            move |_| {
+                started.fetch_add(1, Ordering::SeqCst);
+                tokio::task::yield_now()
+            }
+        }),
+    });
+    let waiting = RcThreadSafety::downgrade(&app.get::<u32>().await.unwrap());
+    let running = RcThreadSafety::downgrade(&app.get::<u64>().await.unwrap());
+    let mut closing = Box::pin(app.close());
+    assert!(closing.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    drop(closing);
+    assert!(running.upgrade().is_none());
+    assert!(waiting.upgrade().is_some());
+    assert_eq!(completed.load(Ordering::SeqCst), 0);
+
+    app.close().await;
+    app.close().await;
+    assert!(waiting.upgrade().is_none());
+    assert_eq!(completed.load(Ordering::SeqCst), 1);
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn close_runs_finalizer_and_resets_cache() {
     struct Closable(u8);
 
