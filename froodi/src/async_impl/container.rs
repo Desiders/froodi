@@ -156,11 +156,8 @@ impl Container {
                     let by_type = matches!(selected, Selection::ByType);
                     let Some(data) = selected.or_lookup(|| self.inner.registry.get_async(&type_info)) else {
                         debug!("No instantiator found, trying sync container");
-                        return Poll::Ready(if by_type {
-                            self.sync.get()
-                        } else {
-                            self.sync.get_selected(Selection::Indexed(None))
-                        });
+                        let fallback = if by_type { Selection::ByType } else { Selection::Indexed(None) };
+                        return Poll::Ready(self.sync.get_selected(fallback));
                     };
                     cold.insert(self.get_selected_cold::<Dep>(type_info, data)?)
                 }
@@ -283,11 +280,8 @@ impl Container {
                     let by_type = matches!(selected, Selection::ByType);
                     let Some(data) = selected.or_lookup(|| self.inner.registry.get_async(&type_info)) else {
                         debug!("No instantiator found, trying sync container");
-                        return Poll::Ready(if by_type {
-                            self.sync.get_transient()
-                        } else {
-                            self.sync.get_transient_selected(Selection::Indexed(None))
-                        });
+                        let fallback = if by_type { Selection::ByType } else { Selection::Indexed(None) };
+                        return Poll::Ready(self.sync.get_transient_selected(fallback));
                     };
                     let scope_data = self.inner.scope_data;
                     let dep_scope_data = data.metadata.scope_data;

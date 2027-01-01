@@ -1,9 +1,5 @@
 use core::slice::Iter;
 
-#[cfg(feature = "async")]
-use crate::async_impl::Container as AsyncContainer;
-#[cfg(feature = "async")]
-use crate::registry::Selected;
 use crate::{
     any::TypeInfo,
     dependency_resolver::DependencyResolver,
@@ -11,7 +7,10 @@ use crate::{
     utils::thread_safety::{RcThreadSafety, SendSafety, SyncSafety},
     Container, ResolveErrorKind,
 };
+#[cfg(feature = "async")]
+use crate::{async_impl::Container as AsyncContainer, registry::Selected};
 
+/// Resolves a shared dependency.
 pub struct Inject<Dep, const PREFER_SYNC_OVER_ASYNC: bool = true>(pub RcThreadSafety<Dep>);
 
 impl<Dep: SendSafety + SyncSafety + 'static> DependencyResolver for Inject<Dep> {
@@ -41,10 +40,11 @@ impl<Dep: SendSafety + SyncSafety + 'static> DependencyResolver for Inject<Dep> 
         let id = *edges.next().expect("one linked edge per injection");
         let entry = container.inner.registry.get_indexed::<Dep>(id)?;
         match &entry.selected {
-            Selected::Sync(data) => container.sync.get_selected(Selection::Indexed(Some(data))).map(Self),
-            Selected::Async(data) => container.get_selected(Selection::Indexed(Some(data))).await.map(Self),
-            Selected::Missing => container.get_selected(Selection::Indexed(None)).await.map(Self),
+            Selected::Sync(data) => container.sync.get_selected(Selection::Indexed(Some(data))),
+            Selected::Async(data) => container.get_selected(Selection::Indexed(Some(data))).await,
+            Selected::Missing => container.get_selected(Selection::Indexed(None)).await,
         }
+        .map(Self)
     }
 
     #[inline]
@@ -53,6 +53,7 @@ impl<Dep: SendSafety + SyncSafety + 'static> DependencyResolver for Inject<Dep> 
     }
 }
 
+/// Constructs a fresh dependency.
 pub struct InjectTransient<Dep, const PREFER_SYNC_OVER_ASYNC: bool = true>(pub Dep);
 
 impl<Dep: 'static> DependencyResolver for InjectTransient<Dep> {
@@ -65,10 +66,9 @@ impl<Dep: 'static> DependencyResolver for InjectTransient<Dep> {
 
     #[inline]
     fn resolve_linked(container: &Container, edges: &mut Iter<'_, RegistrationId>) -> Result<Self, Self::Error> {
-        let id = edges.next().expect("one linked edge per injection");
-        container
-            .get_transient_selected(Selection::Indexed(container.inner.registry.indexed[id.index()].1.sync()))
-            .map(Self)
+        let id = *edges.next().expect("one linked edge per injection");
+        let entry = container.inner.registry.get_indexed::<Dep>(id)?;
+        container.get_transient_selected(Selection::Indexed(entry.sync())).map(Self)
     }
 
     #[inline]
@@ -81,11 +81,13 @@ impl<Dep: 'static> DependencyResolver for InjectTransient<Dep> {
     #[cfg(feature = "async")]
     async fn resolve_async_linked(container: &AsyncContainer, edges: &mut Iter<'_, RegistrationId>) -> Result<Self, Self::Error> {
         let id = *edges.next().expect("one linked edge per injection");
-        match &container.inner.registry.indexed[id.index()].1.selected {
-            Selected::Sync(data) => container.sync.get_transient_selected(Selection::Indexed(Some(data))).map(Self),
-            Selected::Async(data) => container.get_transient_selected(Selection::Indexed(Some(data))).await.map(Self),
-            Selected::Missing => container.get_transient_selected(Selection::Indexed(None)).await.map(Self),
+        let entry = container.inner.registry.get_indexed::<Dep>(id)?;
+        match &entry.selected {
+            Selected::Sync(data) => container.sync.get_transient_selected(Selection::Indexed(Some(data))),
+            Selected::Async(data) => container.get_transient_selected(Selection::Indexed(Some(data))).await,
+            Selected::Missing => container.get_transient_selected(Selection::Indexed(None)).await,
         }
+        .map(Self)
     }
 
     #[inline]
