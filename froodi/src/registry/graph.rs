@@ -10,53 +10,49 @@ use alloc::{
     vec::Vec,
 };
 use core::any::TypeId;
-use serde::{de::Error as _, Deserialize, Serialize};
 
-/// A snapshot of the factory dependencies known to the registry.
+/// Factory dependencies from a registry or container.
 ///
 /// Each arrow points from a factory's output type to one of its inputs.
 /// Scopes and factories are ordered by scope priority and type name. Values
 /// supplied at runtime appear in an external group. Lookups performed inside
 /// custom resolvers are opaque to the registry.
 ///
-/// Pipe [`Self::to_json`] output into `froodi graph`. Enable `graph-html`
-/// for `render_html()` and the CLI's `html` format.
+/// Render as [Mermaid](Self::render_mermaid), [D2](Self::render_d2) or
+/// [Graphviz DOT](Self::render_dot). Enable `graph-html` for `render_html()`.
 ///
 /// ```
-/// use froodi::{registry, DefaultScope::App, Inject};
+/// use froodi::{registry, Container, DefaultScope::App, Inject};
 ///
-/// let graph = registry! {
+/// let container = Container::new(registry! {
 ///     provide(App, || Ok(42u32)),
 ///     provide(App, |number: Inject<u32>| Ok(number.0.to_string())),
-/// }.into_registry().graph();
-/// assert!(graph.render_mermaid().contains("-->"));
+/// });
+/// println!("{}", container.graph().render_mermaid());
 /// ```
 pub struct DependencyGraph {
     scopes: Vec<Group>,
 }
 
-#[derive(Serialize, Deserialize)]
 struct Group {
-    name: String,
+    name: &'static str,
     nodes: Vec<Node>,
 }
 
-#[derive(Serialize, Deserialize)]
 struct Node {
     name: String,
     kind: Kind,
     dependencies: Vec<Id>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
     Sync,
     Async,
     External,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Id {
     scope: usize,
     node: usize,
@@ -150,7 +146,7 @@ impl Registry {
                 nodes.push(Node { name, kind, dependencies });
             }
             scopes.push(Group {
-                name: scope.map_or("external", |scope| scope.name).to_string(),
+                name: scope.map_or("external", |scope| scope.name),
                 nodes,
             });
         }
@@ -179,28 +175,6 @@ impl DependencyGraph {
     /// Returns true if there are no factories or external inputs to display.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.scopes.iter().all(|scope| scope.nodes.is_empty())
-    }
-
-    /// Exports the graph for the `froodi graph` command. No instance values are included.
-    ///
-    /// # Errors
-    /// Returns any JSON serialization error.
-    pub fn to_json(&self) -> serde_json::Result<String> {
-        serde_json::to_string(&self.scopes)
-    }
-
-    /// Reads a snapshot produced by [`Self::to_json`].
-    ///
-    /// # Errors
-    /// Returns an error on malformed JSON or a reference to a nonexistent node.
-    pub fn from_json(json: &str) -> serde_json::Result<Self> {
-        let scopes: Vec<Group> = serde_json::from_str(json)?;
-        for id in scopes.iter().flat_map(|group| &group.nodes).flat_map(|node| &node.dependencies) {
-            if scopes.get(id.scope).and_then(|scope| scope.nodes.get(id.node)).is_none() {
-                return Err(serde_json::Error::custom("dependency refers to an unknown factory"));
-            }
-        }
-        Ok(Self { scopes })
+        self.scopes.is_empty()
     }
 }

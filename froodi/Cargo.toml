@@ -26,7 +26,7 @@ lock-parking-lot = ["thread_safe", "std", "dep:parking_lot"]
 lock-spin = ["thread_safe", "dep:spin"]
 
 async = ["tokio", "tokio/sync", "std"]
-graph = ["dep:clap", "dep:serde", "dep:serde_json"]
+graph = []
 graph-html = ["graph", "dep:maud"]
 
 axum = ["dep:axum", "axum/ws", "dep:tower-layer", "dep:tower-service", "thread_safe", "std"]
@@ -48,8 +48,6 @@ maud = { version = "0.28", default-features = false, optional = true }
 parking_lot = { version = "0.12", default-features = false, optional = true }
 # With its default features: 0.8 has its runtime among them, and 0.7 has no such feature to name.
 ruststream = { version = ">= 0.7, <= 0.8", optional = true }
-serde = { version = "1", default-features = false, features = ["alloc", "derive"], optional = true }
-serde_json = { version = "1", default-features = false, features = ["alloc"], optional = true }
 spin = { version = "0.12", features = ["mutex", "rwlock", "spin_mutex"], default-features = false, optional = true }
 telers = { version = ">= 1.0.0-beta.10, < 1.0.0", default-features = false, optional = true }
 thiserror = { version = "2.0", default-features = false }
@@ -57,10 +55,6 @@ tokio = { version = "1", default-features = false, optional = true }
 tower-layer = { version = "0.3", optional = true }
 tower-service = { version = "0.3", optional = true }
 tracing = { version = "0.1", default-features = false }
-
-# Bare-metal targets can render graphs without the CLI's std-only parser.
-[target.'cfg(not(target_os = "none"))'.dependencies]
-clap = { version = "4.4", features = ["derive"], optional = true }
 
 [build-dependencies]
 version_check = "0.9"
@@ -77,10 +71,6 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 toml = "1"
 tracing-test = { version = "0.2", default-features = false }
 trybuild = "1"
-
-[[bin]]
-name = "froodi"
-required-features = ["graph", "std"]
 
 [[bench]]
 name = "sync_container_init"

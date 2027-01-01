@@ -307,26 +307,20 @@ can hold sync, async, or mixed registrations.
 
 ## Factory diagrams
 
-Enable `graph` and save `container.graph().to_json()?` as `factories.json`.
-`graph-html` includes `graph` and adds `container.graph().render_html()` and `-f html`.
-Arrows point from each factory to its inputs.
+Enable `graph` to draw dependencies without running factories. Arrows point from
+each factory to its inputs.
 
-Try the [graph example][examples/graph] from the workspace root. The PNG command
-requires [D2](https://d2lang.com/).
-
-```sh
-cargo install --path froodi --features graph-html
-cargo run -q -p graph > factories.json
-froodi graph factories.json -f html -o factories.html
-froodi graph factories.json -f d2 | d2 - factories.png
+```rust
+std::fs::write("factories.d2", container.graph().render_d2())?;
 ```
 
-Mermaid is the default format. Use `-f dot` for Graphviz.
+Run `d2 factories.d2 factories.png` with [D2](https://d2lang.com/).
+Use `render_mermaid()` or `render_dot()` for Mermaid or Graphviz.
+`graph-html` includes `graph` and adds `render_html()` for a self-contained page.
 
 ## Examples
 
 - [Registration][examples/registration]. Basic synchronous container setup
-- [Graph][examples/graph]. Export factory dependencies for `froodi graph`
 - [Fragments][examples/fragments]. Compose API client, data access, and service registrations across modules
 - [Async registration][examples/async_registration]. Sync and async factories in one registry
 - [Finalization][examples/finalization]. Scoped cleanup with synchronous finalizers
@@ -352,7 +346,6 @@ Contributions are welcome.
 
 [examples]: https://github.com/Desiders/froodi/tree/master/examples
 [examples/registration]: https://github.com/Desiders/froodi/tree/master/examples/registration
-[examples/graph]: https://github.com/Desiders/froodi/tree/master/examples/graph
 [examples/fragments]: https://github.com/Desiders/froodi/tree/master/examples/fragments
 [examples/async_registration]: https://github.com/Desiders/froodi/tree/master/examples/async_registration
 [examples/finalization]: https://github.com/Desiders/froodi/tree/master/examples/finalization

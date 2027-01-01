@@ -56,7 +56,7 @@ impl DependencyGraph {
             Format::Dot => "digraph froodi {\n  rankdir=LR;\n  node [shape=box];\n",
         });
         for (s, scope) in self.scopes.iter().enumerate() {
-            let name = format.label(&scope.name);
+            let name = format.label(scope.name);
             match format {
                 Format::Mermaid => writeln!(output, "  subgraph s{s}[\"{name}\"]"),
                 Format::D2 => writeln!(output, "s{s}: \"{name}\" {{"),

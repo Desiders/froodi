@@ -9,8 +9,7 @@ use maud::{html, Html, DOCTYPE};
 const STYLE: Html = Html::from_already_escaped_const(include_str!("html/style.css"));
 const SCRIPT: Html = Html::from_already_escaped_const(include_str!("html/search.js"));
 
-// The last column can contain a leaf or a link to the next tree. This also
-// bounds recursion for long chains in snapshots read from stdin.
+// The last column holds a leaf or a link to the next tree.
 const COLUMNS: usize = 4;
 
 struct Diagram<'a> {
@@ -144,8 +143,7 @@ impl Diagram<'_> {
                 @match provider.kind {
                     Kind::Sync => " · sync",
                     Kind::Async => " · async",
-                    Kind::External if group.name == "external" => {},
-                    Kind::External => " · external",
+                    Kind::External => {},
                 }
                 @if !link && uses > 1 {
                     " · " (uses) " uses"
