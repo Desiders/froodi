@@ -1163,6 +1163,60 @@ fn aligned_inst_owner_survives_registry_moves_and_clones() {
 }
 
 #[test]
+fn large_sync_results_resolve_from_a_child_on_a_limited_stack() {
+    use std::thread;
+
+    struct Payload([u8; 64 * 1024]);
+
+    #[inline(never)]
+    fn make_payload() -> Result<Payload, InstantiateErrorKind> {
+        Ok(Payload([11; 64 * 1024]))
+    }
+
+    // A separate frame keeps the caller's transient value out of the shared lookup.
+    #[inline(never)]
+    fn check_transient(request: &SyncContainer) {
+        let fresh = request.get_transient::<Payload>().unwrap();
+        assert!(fresh.0.iter().all(|byte| *byte == 11));
+    }
+
+    thread::Builder::new()
+        .stack_size(1280 * 1024)
+        .spawn(|| {
+            let app = SyncContainer::new(registry! { provide(App, make_payload) });
+            let request = app.clone().enter_build().unwrap();
+            let shared = request.get::<Payload>().unwrap();
+            assert!(shared.0.iter().all(|byte| *byte == 11));
+            assert!(RcThreadSafety::ptr_eq(&shared, &app.get::<Payload>().unwrap()));
+            check_transient(&request);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn shared_and_transient_results_check_the_provider_type_before_construction() {
+    fn unexpected_factory() -> Result<u32, InstantiateErrorKind> {
+        panic!("a mismatched output slot must not run the factory");
+    }
+
+    let container = SyncContainer::new(registry! { provide(App, unexpected_factory) });
+    let data = container.inner.registry.get(&TypeInfo::of::<u32>()).unwrap();
+    let expected = TypeInfo::of::<RcThreadSafety<u32>>();
+    let mut output = None::<RcThreadSafety<u32>>;
+    assert!(matches!(
+        data.instantiator.call_transient(&container, &expected, &mut output),
+        Err(ResolveErrorKind::IncorrectType { actual, .. }) if actual == TypeInfo::of::<u32>()
+    ));
+    assert!(output.is_none());
+    assert!(matches!(
+        data.instantiator.call_shared::<u64>(&container, &TypeInfo::of::<u64>()),
+        Err(ResolveErrorKind::IncorrectType { actual, .. }) if actual == TypeInfo::of::<u32>()
+    ));
+}
+
+#[test]
 fn invalid_edge_is_checked_instead_of_reinterpreting_a_value() {
     struct Consumer;
     let calls = RcThreadSafety::new(Mutex::new(0usize));

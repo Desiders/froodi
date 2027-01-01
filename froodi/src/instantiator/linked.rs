@@ -8,12 +8,18 @@ use crate::{
     Container, DependencyResolver, ResolveErrorKind, TypeInfo,
 };
 use alloc::{collections::BTreeMap, vec::Vec};
-use core::{any::Any, marker::PhantomData};
+use core::{any::Any, convert::identity, marker::PhantomData};
 
 trait LinkedCall: SendSafety + SyncSafety {
-    /// The caller passes an empty `Option<Dep>` through `output: &mut dyn Any`.
-    /// Returning `Ok(())` guarantees the slot contains `Some(value)`.
-    fn call(
+    fn call_shared(
+        &self,
+        container: &Container,
+        edges: &[RegistrationId],
+        expected: &TypeInfo,
+        output: &mut dyn Any,
+    ) -> Result<(), ResolveErrorKind>;
+
+    fn call_transient(
         &self,
         container: &Container,
         edges: &[RegistrationId],
@@ -27,27 +33,57 @@ struct InstAdapter<Inst, Deps> {
     marker: PhantomData<fn() -> Deps>,
 }
 
+impl<Inst, Deps> InstAdapter<Inst, Deps>
+where
+    Inst: Instantiator<Deps>,
+    Deps: DependencyResolver,
+{
+    // Check the caller's slot before construction. Store the result directly
+    // so the resolver never needs to pass a large value through multiple frames.
+    fn call<Output: 'static>(
+        &self,
+        container: &Container,
+        edges: &[RegistrationId],
+        expected: &TypeInfo,
+        output: &mut dyn Any,
+        store: impl FnOnce(Inst::Provides) -> Output,
+    ) -> Result<(), ResolveErrorKind> {
+        let output = output
+            .downcast_mut::<Option<Output>>()
+            .ok_or_else(|| ResolveErrorKind::IncorrectType {
+                expected: expected.clone(),
+                actual: TypeInfo::of::<Inst::Provides>(),
+            })?;
+        self.inst
+            .instantiate_linked(container, edges)
+            .map(|value| *output = Some(store(value)))
+            .map_err(wrap_instantiator_error)
+    }
+}
+
 impl<Inst, Deps> LinkedCall for InstAdapter<Inst, Deps>
 where
     Inst: Instantiator<Deps> + SendSafety + SyncSafety,
     Deps: DependencyResolver + 'static,
 {
-    fn call(
+    fn call_shared(
         &self,
         container: &Container,
         edges: &[RegistrationId],
         expected: &TypeInfo,
         output: &mut dyn Any,
     ) -> Result<(), ResolveErrorKind> {
-        let value = self.inst.instantiate_linked(container, edges).map_err(wrap_instantiator_error)?;
-        let output = output
-            .downcast_mut::<Option<Inst::Provides>>()
-            .ok_or_else(|| ResolveErrorKind::IncorrectType {
-                expected: expected.clone(),
-                actual: TypeInfo::of::<Inst::Provides>(),
-            })?;
-        *output = Some(value);
-        Ok(())
+        self.call(container, edges, expected, output, RcThreadSafety::new)
+    }
+
+    fn call_transient(
+        &self,
+        container: &Container,
+        edges: &[RegistrationId],
+        expected: &TypeInfo,
+        output: &mut dyn Any,
+    ) -> Result<(), ResolveErrorKind> {
+        self.call(container, edges, expected, output, identity)
     }
 }
 
@@ -75,10 +111,24 @@ impl RegistrationInstantiator {
 
 impl ErasedInstantiator {
     #[inline]
-    pub(super) fn call<Dep: 'static>(&self, container: &Container, expected: &TypeInfo) -> Result<Dep, ResolveErrorKind> {
-        let mut output = None::<Dep>;
-        self.inst.call(container, &self.edges, expected, &mut output)?;
+    pub(super) fn call_shared<Dep: 'static>(
+        &self,
+        container: &Container,
+        expected: &TypeInfo,
+    ) -> Result<RcThreadSafety<Dep>, ResolveErrorKind> {
+        let mut output = None::<RcThreadSafety<Dep>>;
+        self.inst.call_shared(container, &self.edges, expected, &mut output)?;
         Ok(output.expect("linked instantiator should write its result"))
+    }
+
+    #[inline]
+    pub(super) fn call_transient<Dep: 'static>(
+        &self,
+        container: &Container,
+        expected: &TypeInfo,
+        output: &mut Option<Dep>,
+    ) -> Result<(), ResolveErrorKind> {
+        self.inst.call_transient(container, &self.edges, expected, output)
     }
 
     pub(crate) fn remap(&mut self, ids: &BTreeMap<TypeInfo, RegistrationId>) {

@@ -10,10 +10,10 @@ use super::{
     errors::{InstantiateErrorKind, InstantiatorErrorKind},
     service::{service_fn, BoxCloneService, Service},
 };
-use crate::registry::RegistrationId;
 use crate::{
     dependency::Dependency,
-    utils::thread_safety::{SendSafety, SyncSafety},
+    registry::RegistrationId,
+    utils::thread_safety::{RcThreadSafety, SendSafety, SyncSafety},
     Container, ResolveErrorKind, TypeInfo,
 };
 
@@ -166,21 +166,40 @@ impl From<BoxedCloneInstantiator<ResolveErrorKind, InstantiateErrorKind>> for Re
 }
 
 impl RegistrationInstantiator {
-    pub(crate) fn call<Dep: 'static>(&self, container: &Container, expected: &TypeInfo) -> Result<Dep, ResolveErrorKind> {
+    pub(crate) fn call_shared<Dep: 'static>(
+        &self,
+        container: &Container,
+        expected: &TypeInfo,
+    ) -> Result<RcThreadSafety<Dep>, ResolveErrorKind> {
         match self {
-            Self::Runtime(inst) => {
-                let container = container.clone();
-                let dependency = Service::call(&mut inst.clone(), container).map_err(wrap_instantiator_error)?;
-                dependency
-                    .downcast::<Dep>()
-                    .map(|dependency| *dependency)
-                    .map_err(|actual| ResolveErrorKind::IncorrectType {
-                        expected: expected.clone(),
-                        actual: TypeInfo::of_val(&*actual),
-                    })
-            }
-            Self::Linked(inst) => inst.call(container, expected),
+            Self::Runtime(inst) => inst.call_typed::<Dep>(container, expected).map(RcThreadSafety::from),
+            Self::Linked(inst) => inst.call_shared(container, expected),
         }
+    }
+
+    pub(crate) fn call_transient<Dep: 'static>(
+        &self,
+        container: &Container,
+        expected: &TypeInfo,
+        output: &mut Option<Dep>,
+    ) -> Result<(), ResolveErrorKind> {
+        match self {
+            Self::Runtime(inst) => inst.call_typed::<Dep>(container, expected).map(|value| *output = Some(*value)),
+            Self::Linked(inst) => inst.call_transient(container, expected, output),
+        }
+    }
+}
+
+impl BoxedCloneInstantiator<ResolveErrorKind, InstantiateErrorKind> {
+    fn call_typed<Dep: 'static>(&self, container: &Container, expected: &TypeInfo) -> Result<Box<Dep>, ResolveErrorKind> {
+        self.clone()
+            .call(container.clone())
+            .map_err(wrap_instantiator_error)?
+            .downcast::<Dep>()
+            .map_err(|actual| ResolveErrorKind::IncorrectType {
+                expected: expected.clone(),
+                actual: TypeInfo::of_val(&*actual),
+            })
     }
 }
 

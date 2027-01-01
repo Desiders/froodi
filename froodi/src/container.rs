@@ -151,15 +151,7 @@ impl Container {
         let dep_priority = scope_data.priority;
 
         if current_priority > dep_priority {
-            let mut parent = self
-                .inner
-                .parent
-                .as_ref()
-                .expect("parent should exist for lower-priority dependency");
-            while parent.inner.scope_data.priority != dep_priority {
-                parent = parent.inner.parent.as_ref().expect("parent with target priority should exist");
-            }
-
+            let parent = self.ancestor(dep_priority);
             let dependency = parent.get_selected::<Dep>(Selection::Indexed(Some(data)))?;
             if config.cache_provides {
                 self.inner.cache.write().insert_rc(type_info.id, dependency.clone());
@@ -191,11 +183,10 @@ impl Container {
             }
         }
 
-        let dependency = instantiator.call::<Dep>(self, &type_info).map_err(|err| {
+        let dependency = instantiator.call_shared::<Dep>(self, &type_info).map_err(|err| {
             error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve dependency");
             err
         })?;
-        let dependency = RcThreadSafety::new(dependency);
         let cache_provides = config.cache_provides;
         let has_finalizer = finalizer.is_some();
         if cache_provides || has_finalizer {
@@ -231,34 +222,18 @@ impl Container {
         let dep_name = type_info.name;
         let scope_name = self.inner.scope_data.name;
 
-        let Some(
-            data @ InstantiatorData {
-                instantiator,
-                metadata: RegistrationMetadata { scope_data, .. },
-                ..
-            },
-        ) = selected.or_lookup(|| self.inner.registry.get(&type_info))
+        let Some(InstantiatorData {
+            instantiator,
+            metadata: RegistrationMetadata { scope_data, .. },
+            ..
+        }) = selected.or_lookup(|| self.inner.registry.get(&type_info))
         else {
             let err = self.inner.registry.unavailable(type_info);
             error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve transient dependency");
             return Err(err);
         };
 
-        let current_priority = self.inner.scope_data.priority;
-        let dep_priority = scope_data.priority;
-
-        if current_priority > dep_priority {
-            let mut parent = self
-                .inner
-                .parent
-                .as_ref()
-                .expect("parent should exist for lower-priority dependency");
-            while parent.inner.scope_data.priority != dep_priority {
-                parent = parent.inner.parent.as_ref().expect("parent with target priority should exist");
-            }
-            return parent.get_transient_selected(Selection::Indexed(Some(data)));
-        }
-        if dep_priority > current_priority {
+        if scope_data.priority > self.inner.scope_data.priority {
             let err = ResolveErrorKind::NoAccessible {
                 expected_scope_data: *scope_data,
                 actual_scope_data: self.inner.scope_data,
@@ -267,10 +242,23 @@ impl Container {
             return Err(err);
         }
 
-        instantiator.call(self, &type_info).map_err(|err| {
-            error!(dependency = dep_name, scope = scope_name, error = %err, "Failed to resolve transient dependency");
-            err
-        })
+        let owner = self.ancestor(scope_data.priority);
+        let mut output = None;
+        match instantiator.call_transient(owner, &type_info, &mut output) {
+            Ok(()) => Ok(output.expect("instantiator should write its result")),
+            Err(err) => {
+                error!(dependency = dep_name, scope = owner.inner.scope_data.name, error = %err, "Failed to resolve transient dependency");
+                Err(err)
+            }
+        }
+    }
+
+    fn ancestor(&self, priority: u8) -> &Self {
+        let mut scope = self;
+        while scope.inner.scope_data.priority != priority {
+            scope = scope.inner.parent.as_ref().expect("parent with target priority should exist");
+        }
+        scope
     }
 }
 
